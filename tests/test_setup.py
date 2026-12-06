@@ -92,7 +92,7 @@ def main(sheet_path=None):
     check(not any("bogus" in c for c in cmds), "invalid glass tier ignored")
     dock = [c for c in backend.commands if c[-1].startswith("panels()")]
     check(len(dock) == 1, f"dock changes debounced into one Plasma script call (got {len(dock)})")
-    check(bool(dock) and "gridUnit * 5.4" in dock[0][-1] and "'zoom', 1.90" in dock[0][-1], "dock script carries size + zoom")
+    check(bool(dock) and "gridUnit * 5.6" in dock[0][-1] and "'zoom', 1.90" in dock[0][-1], "dock script carries size + zoom")
     check(["aether-open-exe", "--prepare"] in backend.commands, "Windows prep reuses aether-open-exe --prepare")
     check(["pkexec", "/usr/lib/aether/aether-waydroid-root", "init", "vanilla"] in backend.commands, "Android init via the polkit helper")
     check(any(c[:4] == ["flatpak", "remote-add", "--user", "--if-not-exists"] for c in backend.commands), "Flathub added as a user remote")
