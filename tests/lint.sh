@@ -45,7 +45,7 @@ done
 
 echo "== desktop entries"
 if have desktop-file-validate; then
-    for f in src/runners/applications/*.desktop src/calamares/aether-install.desktop; do
+    for f in src/runners/applications/*.desktop src/calamares/aether-install.desktop src/setup/desktop/*.desktop; do
         desktop-file-validate "$f" && ok "$f" || bad "$f"
     done
 else skip desktop-file-validate; fi
@@ -117,11 +117,16 @@ python3 -I tests/test_inspect.py >/dev/null 2>&1 || bad "unit tests"
 echo "== package list"
 dups=$(grep -vE '^\s*(#|$)' profile/packages.x86_64 | sort | uniq -d)
 [[ -z $dups ]] && ok "no duplicate packages" || bad "duplicates: $dups"
-for p in aether-glass aether-desktop aether-runners aether-calamares-config calamares mkinitcpio-archiso syslinux; do
+for p in aether-glass aether-desktop aether-runners aether-setup aether-calamares-config calamares mkinitcpio-archiso syslinux; do
     grep -qx "$p" profile/packages.x86_64 || bad "packages.x86_64 lacks $p"
 done
 grep -q 'install_dir="aether"' profile/profiledef.sh && grep -q '/run/archiso/bootmnt/aether/x86_64/airootfs.sfs' profile/airootfs/usr/local/bin/aether-live-setup \
     && ok "install_dir matches installer source path" || bad "install_dir / installer source path mismatch"
+
+echo "== setup wizard (headless, dry-run)"
+if python3 -c "import PySide6" 2>/dev/null; then
+    python3 tests/test_setup.py >/tmp/aether-setup-test.log 2>&1 && ok "wizard loads, all pages render, commands verified" || { bad "setup wizard test"; tail -n 15 /tmp/aether-setup-test.log; }
+else skip "PySide6 (pip install pyside6-essentials)"; fi
 
 echo "== repository hygiene"
 nlinks=$(find . -path ./work -prune -o -path ./out -prune -o -type l -print | wc -l)

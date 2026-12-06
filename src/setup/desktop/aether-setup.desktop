@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AetherOS Setup
+GenericName=Welcome and Setup
+Comment=Choose your look, Liquid Glass, dock and app support
+Exec=aether-setup
+Icon=preferences-system
+Terminal=false
+Categories=Settings;
+Keywords=welcome;setup;dock;glass;wine;android;flathub;

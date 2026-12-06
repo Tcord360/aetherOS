@@ -143,7 +143,7 @@ build_local() {
     msg "aether-glass (⚙ C++/Qt6 KWin effect @ ${AETHER_GLASS_COMMIT:0:10}, against $(pacman -Q kwin 2>/dev/null || echo "the snapshot's kwin"))"
     makepkg_into_repo "$ROOT/pkgs/aether-glass" --syncdeps --needed
     local p
-    for p in aether-runners aether-desktop aether-calamares-config; do
+    for p in aether-runners aether-desktop aether-setup aether-calamares-config; do
         msg "$p (scripts/config only)"
         makepkg_into_repo "$ROOT/pkgs/$p" --nodeps
     done

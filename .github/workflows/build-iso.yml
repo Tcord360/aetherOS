@@ -29,7 +29,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install linters
         run: |
           sudo apt-get update -q
@@ -50,7 +50,7 @@ jobs:
           sudo mkdir -p /mnt/aether/work /mnt/aether/pkgcache
           df -h / /mnt
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Build ISO in an Arch Linux container
         env:

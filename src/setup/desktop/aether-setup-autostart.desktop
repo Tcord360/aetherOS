@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AetherOS Setup (first login)
+Comment=Opens the setup wizard once per user, and Try/Install on the live ISO
+Exec=aether-setup --first-run
+Icon=preferences-system
+Terminal=false
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
+NoDisplay=true

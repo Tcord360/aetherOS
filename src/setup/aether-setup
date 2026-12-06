@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AetherOS Setup launcher. In Plasma, Qt Quick Controls pick up the Breeze
+# (org.kde.desktop) style automatically, so the wizard matches the desktop.
+exec python3 /usr/lib/aether/setup/aether_setup.py "$@"

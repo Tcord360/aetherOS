@@ -1,0 +1,22 @@
+# AetherOS — first-login setup wizard (PySide6 + QML); nothing to compile.
+pkgname=aether-setup
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="AetherOS Setup: appearance, Liquid Glass, dock and app-support wizard; Try/Install on the live ISO"
+arch=(any)
+url="https://github.com/Tcord360/aetherOS"
+license=(GPL-3.0-or-later)
+depends=(python pyside6 qqc2-desktop-style aether-desktop aether-runners flatpak)
+
+package() {
+  local s="$startdir/../../src"
+  install -Dm755 "$s/setup/aether-setup" "$pkgdir/usr/bin/aether-setup"
+  install -Dm644 "$s/setup/aether_setup.py" "$pkgdir/usr/lib/aether/setup/aether_setup.py"
+  install -Dm644 -t "$pkgdir/usr/lib/aether/setup/qml" "$s"/setup/qml/*.qml
+  # The dock preview imports the dock's own math via ../../dock/...; mirror that path.
+  install -Dm644 "$s/dock/org.aetheros.dock/contents/ui/magnify.js" \
+    "$pkgdir/usr/lib/aether/dock/org.aetheros.dock/contents/ui/magnify.js"
+  install -Dm644 "$s/calamares/branding/aetheros/logo.svg" "$pkgdir/usr/share/aether/logo.svg"
+  install -Dm644 "$s/setup/desktop/aether-setup.desktop" "$pkgdir/usr/share/applications/aether-setup.desktop"
+  install -Dm644 "$s/setup/desktop/aether-setup-autostart.desktop" "$pkgdir/etc/xdg/autostart/aether-setup.desktop"
+}

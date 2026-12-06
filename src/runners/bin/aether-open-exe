@@ -17,6 +17,8 @@
 #   wine/apps/<slug>  isolated prefix  (--isolated, remembered per file)
 #
 # Usage: aether-open-exe [--runner=wine|proton] [--isolated] [--winecfg] [--runtimes] FILE [ARGS...]
+#        aether-open-exe --prepare [--runner=wine|proton]   (create the shared prefix ahead of time;
+#                                                           used by the AetherOS Setup wizard)
 set -uo pipefail
 AR_LIBEXEC=${AR_LIBEXEC:-/usr/lib/aether}
 # shellcheck source=../libexec/aether-runner-lib.sh
@@ -30,6 +32,7 @@ while (($#)); do
         --isolated) isolated=1 ;;
         --winecfg) action=winecfg ;;
         --runtimes) action=runtimes ;;
+        --prepare) action=prepare ;;
         --) shift; break ;;
         -*) echo "unknown option: $1" >&2; exit 64 ;;
         *) break ;;
@@ -38,6 +41,34 @@ while (($#)); do
 done
 file=${1:-}
 shift || true
+
+# --prepare: only create (or verify) the shared Windows environment, no program to run.
+if [[ $action == prepare ]]; then
+    runner=${runner:-wine}
+    ar_init exe prepare-$runner
+    if [[ $runner == proton ]] && ar_have umu-run; then
+        export WINEPREFIX=$AR_DATA/proton/default GAMEID=${GAMEID:-umu-default} PROTONPATH=${PROTONPATH:-GE-Proton}
+    else
+        runner=wine
+        export WINEPREFIX=$AR_DATA/wine/default
+    fi
+    export WINEDEBUG=-all
+    ar_lock "prefix-$(ar_hash "$WINEPREFIX")" || exit 1
+    if [[ -f $WINEPREFIX/.aether-ready ]]; then
+        ar_log "prefix already ready: $WINEPREFIX"
+        exit 0
+    fi
+    mkdir -p "$WINEPREFIX"
+    if [[ $runner == proton ]]; then
+        ar_run umu-run "" || exit 1
+    else
+        ar_have wine || { ar_log "wine missing"; exit 1; }
+        ar_run wineboot --init && ar_run wineserver -w || exit 1
+    fi
+    printf '%s\n' "$(wine --version 2>/dev/null || echo unknown) $(date -Is)" >"$WINEPREFIX/.aether-ready"
+    exit 0
+fi
+
 [[ -n $file ]] || { echo "usage: aether-open-exe [options] FILE [ARGS...]" >&2; exit 64; }
 file=$(realpath -- "$file" 2>/dev/null || printf '%s' "$file")
 ar_init exe "$file"
