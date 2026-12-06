@@ -137,7 +137,7 @@ ar_ensure_wine() {
     if pkexec /usr/lib/aether/aether-addon-root windows >>"$AR_LOG" 2>&1; then
         hash -r; ar_have wine
     else
-        ar_error "Windows app support could not be installed" "Check your internet connection and try again.\n\n$(ar_tail_log)"
+        ar_error "Windows app support could not be installed" "Check your internet connection and try again.\n\n$(ar_tail_log 8)"
         return 1
     fi
 }
