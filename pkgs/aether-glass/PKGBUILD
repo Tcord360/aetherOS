@@ -1,0 +1,52 @@
+# AetherOS — Liquid Glass compositor effect
+# Upstream: kwin-effects-glass (fork of KWin's blur effect with Snell's-law refraction,
+# rim specular, rounded corners, force-blur). Pinned to a reviewed commit; bump
+# _commit + pkgver together and rebuild against the KWin in your snapshot.
+#
+# ⚙ COMPILED FROM SOURCE (C++/Qt6/KF6, ~1 min). KWin's effect ABI changes with every
+# Plasma release, so this must be rebuilt for each KWin version — the
+# aether-glass-rebuilder subpackage automates that on installed systems.
+
+_commit=${AETHER_GLASS_COMMIT:-a589608d036b3742b3cbae1632428419ededadb3}   # 2026-12-03, Plasma 6.6–6.8
+pkgbase=aether-glass
+pkgname=(aether-glass aether-glass-rebuilder)
+pkgver=2026.12.03
+pkgrel=1
+arch=(x86_64)
+url="https://github.com/4v3ngR/kwin-effects-glass"
+license=(GPL-3.0-or-later)
+makedepends=(git cmake extra-cmake-modules qt6-tools kwin kdecoration kcmutils ki18n kguiaddons)
+source=("kwin-effects-glass::git+https://github.com/4v3ngR/kwin-effects-glass.git#commit=${_commit}")
+sha256sums=('SKIP')
+
+build() {
+  cmake -B build -S kwin-effects-glass -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release \
+        -DGLASS_WAYLAND=ON -DGLASS_X11=OFF -DBUILD_TESTING=OFF -Wno-dev
+  cmake --build build
+}
+
+package_aether-glass() {
+  pkgdesc="Liquid Glass KWin effect: refraction, rim specular, rounded blur (built for one exact KWin version)"
+  depends=(kwin kdecoration kcmutils ki18n kguiaddons qt6-base)
+  provides=(kwin-effects-glass)
+  conflicts=(kwin-effects-glass kwin-effects-glass-git)
+  DESTDIR="$pkgdir" cmake --install build
+  install -d "$pkgdir/usr/share/aether"
+  # Record the KWin we compiled against; the rebuilder compares this after upgrades.
+  pacman -Q kwin | awk '{print $2}' >"$pkgdir/usr/share/aether/glass-built-for-kwin"
+}
+
+package_aether-glass-rebuilder() {
+  pkgdesc="Automatically rebuilds aether-glass after KWin upgrades (DKMS-style, offline)"
+  depends=(aether-glass base-devel cmake extra-cmake-modules qt6-tools git)
+  local s="$startdir/../../src/glass"
+  install -Dm755 "$s/aether-glass-rebuild" "$pkgdir/usr/bin/aether-glass-rebuild"
+  install -Dm644 "$s/90-aether-glass-kwin.hook" "$pkgdir/usr/share/libalpm/hooks/90-aether-glass-kwin.hook"
+  install -Dm644 "$s/aether-glass-rebuild.path" "$pkgdir/usr/lib/systemd/system/aether-glass-rebuild.path"
+  install -Dm644 "$s/aether-glass-rebuild.service" "$pkgdir/usr/lib/systemd/system/aether-glass-rebuild.service"
+  install -d "$pkgdir/usr/lib/systemd/system/paths.target.wants"
+  ln -s ../aether-glass-rebuild.path "$pkgdir/usr/lib/systemd/system/paths.target.wants/aether-glass-rebuild.path"
+  install -Dm644 "$s/PKGBUILD.local" "$pkgdir/usr/share/aether/glass/PKGBUILD"
+  install -d "$pkgdir/usr/src/aether-glass"
+  git -C "$srcdir/kwin-effects-glass" archive --format=tar "$_commit" | bsdtar -xf - -C "$pkgdir/usr/src/aether-glass"
+}

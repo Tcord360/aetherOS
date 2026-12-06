@@ -1,0 +1,10 @@
+# AUR packages compiled from source for the ISO, pinned to exact AUR git commits.
+# Format: <package> <aur-commit> [<build.conf flag that must be 1>]
+# Commits were taken from the AUR on 2026-12-06 (via the github.com/archlinux/aur mirror).
+# Bump deliberately: review the PKGBUILD diff, then update the hash.
+#
+# ⚙ All of these COMPILE FROM SOURCE in the build container.
+ckbcomp          1b07c353a7a0352a5532315802ce9b895d73f29b                 # Calamares keyboard → console keymap (~seconds)
+calamares        167151beb537c06cb75c8dbfd409799ba308bb66                 # installer 3.4.2, C++/Qt6 (~5–10 min)
+darling-git      1ba0cb3080b588f4e5dcef6a50fec114d8cc85fe  ENABLE_DARLING  # macOS CLI layer, LLVM-heavy (~1–2 h, 16 GB RAM)
+snapd            271461cef2ccfc9092cca258513a86ed0523f816  ENABLE_SNAP     # Snap daemon 2.78, Go (~5 min)

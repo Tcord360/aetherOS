@@ -1,0 +1,25 @@
+# AetherOS default handlers (system-wide). Users can override in ~/.config/mimeapps.list.
+[Default Applications]
+application/x-ms-dos-executable=aether-exe.desktop
+application/x-msdownload=aether-exe.desktop
+application/vnd.microsoft.portable-executable=aether-exe.desktop
+application/x-msi=aether-exe.desktop
+application/vnd.android.package-archive=aether-apk.desktop
+application/x-xapk=aether-apk.desktop
+application/x-apks=aether-apk.desktop
+application/x-apple-diskimage=aether-dmg.desktop
+application/vnd.appimage=aether-appimage.desktop
+application/x-iso9660-appimage=aether-appimage.desktop
+
+[Added Associations]
+application/x-ms-dos-executable=aether-exe.desktop
+application/x-msdownload=aether-exe.desktop
+application/vnd.microsoft.portable-executable=aether-exe.desktop
+application/x-msi=aether-exe.desktop
+application/vnd.android.package-archive=aether-apk.desktop
+application/x-xapk=aether-apk.desktop
+application/x-apks=aether-apk.desktop
+application/x-apple-diskimage=aether-dmg.desktop
+application/vnd.appimage=aether-appimage.desktop
+application/x-iso9660-appimage=aether-appimage.desktop
+

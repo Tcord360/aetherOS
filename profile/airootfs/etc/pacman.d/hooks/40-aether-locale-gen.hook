@@ -1,0 +1,13 @@
+# remove from airootfs!
+# Build-time only: generate the live image's locale right after glibc is installed.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = glibc
+
+[Action]
+Description = Generating locales for the live image...
+When = PostTransaction
+Depends = glibc
+Exec = /usr/bin/locale-gen

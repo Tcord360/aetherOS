@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=macOS Disk Image Opener
+Comment=Open macOS .dmg images and explain what can run
+Exec=aether-open-dmg %f
+TryExec=aether-open-dmg
+Icon=application-x-apple-diskimage
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+Categories=System;
+MimeType=application/x-apple-diskimage;
+X-KDE-StartupNotify=false

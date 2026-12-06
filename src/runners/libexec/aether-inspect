@@ -1,0 +1,671 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+aether-inspect — dependency-free inspectors used by the AetherOS double-click runners.
+
+Every subcommand prints ONE JSON object on stdout and exits 0 on success,
+2 when the file is not of the expected type, 1 on I/O errors.  The shell
+runners never parse binaries themselves; they only read this JSON.
+
+  aether-inspect pe       FILE    Windows PE/NE/DOS executable (+ runtime hints)
+  aether-inspect apk      FILE    .apk / .xapk / .apks / .apkm (package id, ABIs, splits)
+  aether-inspect macho    FILE    Mach-O thin or fat binary (archs, linked frameworks)
+  aether-inspect bundle   DIR     scan an extracted .dmg for .app/.pkg/fonts/ELF/etc.
+  aether-inspect appimage FILE    AppImage type + ELF architecture
+  aether-inspect pbzx     IN OUT  decode a macOS .pkg "Payload" (pbzx/xz) to a cpio stream
+
+Only the Python standard library is used so the helper works on a minimal
+system and inside the live ISO.  All parsers are defensive: they bound every
+read and never trust offsets from the file.
+"""
+from __future__ import annotations
+
+import json
+import lzma
+import mmap
+import os
+import plistlib
+import re
+import stat
+import struct
+import sys
+import zipfile
+from typing import Any
+
+MAX_SCAN = 64 * 1024 * 1024  # never scan more than 64 MiB of a file for signatures
+
+
+class NotOurType(Exception):
+    """Raised when a file is not of the format a subcommand expects."""
+
+
+def _emit(obj: dict[str, Any]) -> None:
+    json.dump(obj, sys.stdout, indent=2, sort_keys=True)
+    sys.stdout.write("\n")
+
+
+def _u16(b: bytes | mmap.mmap, off: int) -> int:
+    return struct.unpack_from("<H", b, off)[0]
+
+
+def _u32(b: bytes | mmap.mmap, off: int) -> int:
+    return struct.unpack_from("<I", b, off)[0]
+
+
+# --------------------------------------------------------------------------
+# Windows PE
+# --------------------------------------------------------------------------
+PE_MACHINES = {0x14C: "i386", 0x8664: "amd64", 0xAA64: "arm64", 0x1C4: "armnt",
+               0x200: "ia64", 0xA641: "arm64ec"}
+PE_SUBSYSTEMS = {1: "native", 2: "gui", 3: "console", 9: "wince-gui", 10: "efi-app"}
+
+# Installer frameworks leave recognisable strings in their stub or overlay.
+INSTALLER_SIGNATURES = [
+    (b"Inno Setup Setup Data", "inno"),
+    (b"Nullsoft.NSIS", "nsis"),
+    (b"NullsoftInst", "nsis"),
+    (b"InstallShield", "installshield"),
+    (b"WixBurn", "wix-burn"),
+    (b".wixburn", "wix-burn"),
+    (b"Squirrel", "squirrel"),
+    (b"7zS.sfx", "7z-sfx"),
+]
+
+# DLL import -> winetricks verb that usually fixes it (only suggestions; the
+# runner asks before installing anything that needs a download).
+RUNTIME_RULES = [
+    (re.compile(r"^(msvcp140(_\d+)?|vcruntime140(_1)?|concrt140|mfc140u?|vcomp140)\.dll$"), "vcrun2022"),
+    (re.compile(r"^(msvcp120|msvcr120|mfc120u?)\.dll$"), "vcrun2013"),
+    (re.compile(r"^(msvcp110|msvcr110|mfc110u?)\.dll$"), "vcrun2012"),
+    (re.compile(r"^(msvcp100|msvcr100|mfc100u?)\.dll$"), "vcrun2010"),
+    (re.compile(r"^(msvcp90|msvcr90|mfc90u?)\.dll$"), "vcrun2008"),
+    (re.compile(r"^msvbvm60\.dll$"), "vb6run"),
+    (re.compile(r"^d3dx9_\d+\.dll$"), "d3dx9"),
+    (re.compile(r"^(xaudio2_[0-7]|x3daudio1_\d)\.dll$"), "xact"),
+]
+GRAPHICS_RULES = [
+    (re.compile(r"^d3d12(core)?\.dll$"), "d3d12"),
+    (re.compile(r"^(d3d11|dxgi)\.dll$"), "d3d11"),
+    (re.compile(r"^d3d10(_1)?(core)?\.dll$"), "d3d10"),
+    (re.compile(r"^d3d9\.dll$"), "d3d9"),
+    (re.compile(r"^(opengl32)\.dll$"), "opengl"),
+    (re.compile(r"^vulkan-1\.dll$"), "vulkan"),
+]
+
+
+def _pe_sections(m: mmap.mmap, sect_off: int, count: int) -> list[tuple[int, int, int, int]]:
+    secs = []
+    for i in range(min(count, 96)):
+        o = sect_off + i * 40
+        if o + 40 > len(m):
+            break
+        vsize, va, rawsize, rawptr = struct.unpack_from("<IIII", m, o + 8)
+        secs.append((va, max(vsize, rawsize), rawptr, rawsize))
+    return secs
+
+
+def _rva_to_off(secs, rva: int) -> int | None:
+    for va, span, rawptr, rawsize in secs:
+        if va <= rva < va + span:
+            delta = rva - va
+            if delta < rawsize:
+                return rawptr + delta
+    return None
+
+
+def _cstr(m, off: int, limit: int = 260) -> str:
+    if off is None or off < 0 or off >= len(m):
+        return ""
+    end = m.find(b"\0", off, min(len(m), off + limit))
+    if end < 0:
+        end = min(len(m), off + limit)
+    return bytes(m[off:end]).decode("latin-1")
+
+
+def inspect_pe(path: str) -> dict[str, Any]:
+    with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if size < 64:
+            raise NotOurType("file too small to be an executable")
+        m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    try:
+        if m[:2] != b"MZ":
+            raise NotOurType("missing MZ header")
+        res: dict[str, Any] = {"path": path, "size": size, "format": "dos"}
+        e_lfanew = _u32(m, 0x3C)
+        sig = bytes(m[e_lfanew:e_lfanew + 4]) if 0 < e_lfanew < size - 4 else b""
+        if sig[:2] == b"NE":
+            res["format"] = "ne"  # 16-bit Windows: not supported by pure-WoW64 Wine
+            return res
+        if sig[:2] in (b"LE", b"LX"):
+            res["format"] = "le"
+            return res
+        if sig != b"PE\0\0":
+            return res  # plain DOS program
+        coff = e_lfanew + 4
+        machine, nsects = struct.unpack_from("<HH", m, coff)
+        opt_size, characteristics = struct.unpack_from("<HH", m, coff + 16)
+        opt = coff + 20
+        magic = _u16(m, opt)
+        if magic not in (0x10B, 0x20B):
+            raise NotOurType("unknown optional header magic")
+        pe32plus = magic == 0x20B
+        subsystem = _u16(m, opt + 68)
+        ndirs = _u32(m, opt + (108 if pe32plus else 92))
+        dir_base = opt + (112 if pe32plus else 96)
+        dirs = []
+        for i in range(min(ndirs, 16)):
+            dirs.append(struct.unpack_from("<II", m, dir_base + i * 8))
+        secs = _pe_sections(m, opt + opt_size, nsects)
+
+        res.update({
+            "format": "pe32+" if pe32plus else "pe32",
+            "machine": PE_MACHINES.get(machine, hex(machine)),
+            "subsystem": PE_SUBSYSTEMS.get(subsystem, str(subsystem)),
+            "is_dll": bool(characteristics & 0x2000),
+        })
+
+        imports: list[str] = []
+        for idx in (1, 13):  # 1 = import table, 13 = delay-load imports
+            if idx >= len(dirs):
+                continue
+            rva, dsize = dirs[idx]
+            off = _rva_to_off(secs, rva) if rva else None
+            if off is None:
+                continue
+            step = 20 if idx == 1 else 32
+            name_field = 12 if idx == 1 else 4
+            for n in range(4096):
+                d = off + n * step
+                if d + step > size:
+                    break
+                entry = bytes(m[d:d + step])
+                if entry == b"\0" * step:
+                    break
+                name_rva = _u32(m, d + name_field)
+                name = _cstr(m, _rva_to_off(secs, name_rva)).strip().lower()
+                if name and name not in imports:
+                    imports.append(name)
+        res["imports"] = imports
+
+        clr_rva = dirs[14][0] if len(dirs) > 14 else 0
+        res["dotnet"] = bool(clr_rva)
+        res["signed"] = bool(len(dirs) > 4 and dirs[4][0])
+
+        hay = m[:min(size, MAX_SCAN)]
+        installer = None
+        for needle, kind in INSTALLER_SIGNATURES:
+            if hay.find(needle) >= 0:
+                installer = kind
+                break
+        base = os.path.basename(path).lower()
+        if not installer and re.search(r"(setup|install|installer|unins\d*)[^/]*\.exe$", base):
+            installer = "generic"
+        res["installer"] = installer
+
+        verbs, gfx = [], []
+        for dll in imports:
+            for rx, verb in RUNTIME_RULES:
+                if rx.match(dll) and verb not in verbs:
+                    verbs.append(verb)
+            for rx, api in GRAPHICS_RULES:
+                if rx.match(dll) and api not in gfx:
+                    gfx.append(api)
+        res["suggested_verbs"] = verbs
+        res["graphics_apis"] = gfx
+        return res
+    finally:
+        m.close()
+
+
+# --------------------------------------------------------------------------
+# Android binary XML (AndroidManifest.xml inside an APK)
+# --------------------------------------------------------------------------
+RES_STRING_POOL, RES_XML, RES_XML_START_ELEMENT, RES_XML_RESOURCE_MAP = 0x0001, 0x0003, 0x0102, 0x0180
+ANDROID_ATTR_IDS = {
+    0x01010003: "name", 0x01010001: "label", 0x0101021B: "versionCode",
+    0x0101021C: "versionName", 0x0101020C: "minSdkVersion", 0x01010270: "targetSdkVersion",
+}
+
+
+def _axml_strings(buf: bytes, off: int) -> list[str]:
+    _, hdr_size, chunk_size = struct.unpack_from("<HHI", buf, off)
+    count, _styles, flags, strings_start, _ = struct.unpack_from("<IIIII", buf, off + 8)
+    utf8 = bool(flags & (1 << 8))
+    offsets = struct.unpack_from("<%dI" % count, buf, off + hdr_size)
+    base = off + strings_start
+    out = []
+    for so in offsets:
+        p = base + so
+        try:
+            if utf8:
+                n = buf[p]
+                p += 2 if n & 0x80 else 1  # skip UTF-16 length
+                n = buf[p]
+                if n & 0x80:
+                    n = ((n & 0x7F) << 8) | buf[p + 1]
+                    p += 2
+                else:
+                    p += 1
+                out.append(buf[p:p + n].decode("utf-8", "replace"))
+            else:
+                n = _u16(buf, p)
+                p += 2
+                if n & 0x8000:
+                    n = ((n & 0x7FFF) << 16) | _u16(buf, p)
+                    p += 2
+                out.append(buf[p:p + n * 2].decode("utf-16-le", "replace"))
+        except (IndexError, struct.error):
+            out.append("")
+    return out
+
+
+def parse_axml(buf: bytes) -> list[tuple[str, dict[str, Any]]]:
+    """Return [(element_name, {attr: value})] in document order."""
+    if len(buf) < 8 or _u16(buf, 0) != RES_XML:
+        raise NotOurType("AndroidManifest.xml is not binary XML")
+    strings: list[str] = []
+    resmap: list[int] = []
+    elements = []
+    off = _u16(buf, 2)
+    end = min(len(buf), _u32(buf, 4))
+    while off + 8 <= end:
+        ctype, hsize, csize = struct.unpack_from("<HHI", buf, off)
+        if csize < 8 or off + csize > end:
+            break
+        if ctype == RES_STRING_POOL:
+            strings = _axml_strings(buf, off)
+        elif ctype == RES_XML_RESOURCE_MAP:
+            n = (csize - hsize) // 4
+            resmap = list(struct.unpack_from("<%dI" % n, buf, off + hsize))
+        elif ctype == RES_XML_START_ELEMENT:
+            ext = off + hsize
+            _ns, name_i, attr_start, attr_size, attr_count = struct.unpack_from("<IIHHH", buf, ext)
+
+            def s(i: int) -> str:
+                return strings[i] if 0 <= i < len(strings) else ""
+
+            attrs: dict[str, Any] = {}
+            for a in range(attr_count):
+                ao = ext + attr_start + a * attr_size
+                _ans, an, raw, _sz, _r0, dtype, data = struct.unpack_from("<IIIHBBI", buf, ao)
+                aname = s(an) or ANDROID_ATTR_IDS.get(resmap[an] if an < len(resmap) else -1, "")
+                if not aname and an < len(resmap):
+                    aname = ANDROID_ATTR_IDS.get(resmap[an], hex(resmap[an]))
+                if raw != 0xFFFFFFFF:
+                    val: Any = s(raw)
+                elif dtype == 0x03:
+                    val = s(data)
+                elif dtype in (0x10, 0x11):
+                    val = struct.unpack("<i", struct.pack("<I", data))[0]
+                elif dtype == 0x12:
+                    val = data != 0
+                elif dtype == 0x01:
+                    val = "@0x%08x" % data
+                else:
+                    val = data
+                attrs[aname] = val
+            elements.append((s(name_i), attrs))
+        off += csize
+    return elements
+
+
+def _manifest_info(apk: zipfile.ZipFile) -> dict[str, Any]:
+    try:
+        buf = apk.read("AndroidManifest.xml")
+    except KeyError as exc:
+        raise NotOurType("no AndroidManifest.xml") from exc
+    info: dict[str, Any] = {}
+    for name, attrs in parse_axml(buf):
+        if name == "manifest":
+            info["package"] = attrs.get("package")
+            info["version_code"] = attrs.get("versionCode")
+            info["version_name"] = attrs.get("versionName")
+            if attrs.get("split"):
+                info["split"] = attrs.get("split")
+        elif name == "uses-sdk":
+            info["min_sdk"] = attrs.get("minSdkVersion")
+            info["target_sdk"] = attrs.get("targetSdkVersion")
+        elif name == "application" and "label" not in info:
+            info["label"] = attrs.get("label")
+    return info
+
+
+def _abis(names: list[str]) -> list[str]:
+    abis = set()
+    for n in names:
+        parts = n.split("/")
+        if len(parts) >= 3 and parts[0] == "lib" and n.endswith(".so"):
+            abis.add(parts[1])
+    return sorted(abis)
+
+
+def inspect_apk(path: str) -> dict[str, Any]:
+    if not zipfile.is_zipfile(path):
+        raise NotOurType("not a zip container")
+    res: dict[str, Any] = {"path": path}
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        if "AndroidManifest.xml" in names:
+            res["kind"] = "apk"
+            res.update(_manifest_info(z))
+            res["abis"] = _abis(names)
+            res["apks"] = [os.path.basename(path)]
+        else:
+            inner = [n for n in names if n.lower().endswith(".apk") and "/" not in n.strip("/")]
+            if not inner:
+                raise NotOurType("zip contains neither AndroidManifest.xml nor .apk files")
+            res["kind"] = "bundle"
+            res["apks"] = sorted(inner)
+            meta = None
+            for meta_name in ("manifest.json", "info.json"):
+                if meta_name in names:
+                    try:
+                        meta = json.loads(z.read(meta_name))
+                    except (ValueError, KeyError):
+                        meta = None
+                    break
+            if meta and meta.get("package_name"):
+                res["package"] = meta.get("package_name")
+                res["version_name"] = meta.get("version_name")
+                res["min_sdk"] = meta.get("min_sdk_version")
+                res["label"] = meta.get("name")
+                res["obb"] = [e.get("file") for e in meta.get("expansions", []) if e.get("file")]
+            base = next((a for a in inner if a in ("base.apk",) or a.endswith("/base.apk")), None)
+            if base is None and res.get("package"):
+                base = next((a for a in inner if a == res["package"] + ".apk"), None)
+            if base is None:
+                base = max(inner, key=lambda n: z.getinfo(n).file_size)
+            import io
+            with zipfile.ZipFile(io.BytesIO(z.read(base))) as bz:
+                binfo = _manifest_info(bz)
+                abis = set(_abis(bz.namelist()))
+            for a in inner:  # ABI splits are named config.<abi>.apk / split_config.<abi>.apk
+                m = re.search(r"config\.(arm64_v8a|armeabi_v7a|armeabi|x86_64|x86)\.apk$", a)
+                if m:
+                    abis.add(m.group(1).replace("_v8a", "-v8a").replace("_v7a", "-v7a"))
+            for k, v in binfo.items():
+                res.setdefault(k, v)
+            res["abis"] = sorted(abis)
+            res["obb"] = res.get("obb") or sorted(n for n in names if n.lower().endswith(".obb"))
+    abis = set(res.get("abis") or [])
+    res["needs_arm_translation"] = bool(abis) and not abis & {"x86_64", "x86"}
+    return res
+
+
+# --------------------------------------------------------------------------
+# Mach-O
+# --------------------------------------------------------------------------
+CPU_TYPES = {7: "i386", 0x01000007: "x86_64", 12: "arm", 0x0100000C: "arm64",
+             0x0200000C: "arm64_32", 18: "ppc", 0x01000012: "ppc64"}
+FILETYPES = {1: "object", 2: "execute", 6: "dylib", 8: "bundle", 7: "dylinker"}
+LC_DYLIBS = {0xC, 0x80000018, 0x8000001F, 0x20, 0x80000023}
+GUI_FRAMEWORKS = {"AppKit", "Cocoa", "SwiftUI", "Carbon", "UIKit", "Metal", "MetalKit",
+                  "WebKit", "SpriteKit", "SceneKit", "Quartz", "QuartzCore", "GameController"}
+
+
+def _macho_thin(m, base: int, limit: int) -> dict[str, Any]:
+    magic = struct.unpack_from("<I", m, base)[0]
+    if magic in (0xFEEDFACF, 0xFEEDFACE):
+        e = "<"
+    elif magic in (0xCFFAEDFE, 0xCEFAEDFE):
+        e = ">"
+    else:
+        raise NotOurType("not a Mach-O slice")
+    is64 = magic in (0xFEEDFACF, 0xCFFAEDFE)
+    cputype, _sub, ftype, ncmds, sizeofcmds, _flags = struct.unpack_from(e + "iiIIII", m, base + 4)
+    p = base + (32 if is64 else 28)
+    stop = min(p + sizeofcmds, base + limit, len(m))
+    dylibs, min_os = [], None
+    for _ in range(min(ncmds, 4096)):
+        if p + 8 > stop:
+            break
+        cmd, cmdsize = struct.unpack_from(e + "II", m, p)
+        if cmdsize < 8:
+            break
+        if cmd in LC_DYLIBS:
+            noff = struct.unpack_from(e + "I", m, p + 8)[0]
+            dylibs.append(_cstr(m, p + noff, max(0, cmdsize - noff)).rstrip("\0"))
+        elif cmd == 0x32 and cmdsize >= 16:  # LC_BUILD_VERSION
+            plat, minos = struct.unpack_from(e + "II", m, p + 8)
+            min_os = {"platform": {1: "macos", 2: "ios", 6: "maccatalyst"}.get(plat, str(plat)),
+                      "min": "%d.%d" % (minos >> 16, (minos >> 8) & 0xFF)}
+        elif cmd == 0x24 and cmdsize >= 16:  # LC_VERSION_MIN_MACOSX
+            v = struct.unpack_from(e + "I", m, p + 8)[0]
+            min_os = {"platform": "macos", "min": "%d.%d" % (v >> 16, (v >> 8) & 0xFF)}
+        p += cmdsize
+    return {"arch": CPU_TYPES.get(cputype, hex(cputype & 0xFFFFFFFF)),
+            "filetype": FILETYPES.get(ftype, str(ftype)), "dylibs": dylibs, "min_os": min_os}
+
+
+def _frameworks(dylibs: list[str]) -> list[str]:
+    fws = set()
+    for d in dylibs:
+        m = re.search(r"([^/]+)\.framework/", d)
+        if m:
+            fws.add(m.group(1))
+    return sorted(fws)
+
+
+def classify_macho(info: dict[str, Any]) -> str:
+    fws = set(info.get("frameworks", []))
+    if "Electron Framework" in fws:
+        return "electron"
+    if any(f.startswith("Qt") for f in fws):
+        return "qt"
+    if fws & GUI_FRAMEWORKS:
+        return "gui-cocoa"
+    return "cli"
+
+
+def inspect_macho(path: str) -> dict[str, Any]:
+    with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if size < 32:
+            raise NotOurType("file too small")
+        m = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    try:
+        magic_be = struct.unpack_from(">I", m, 0)[0]
+        slices = []
+        fat = False
+        if magic_be in (0xCAFEBABE, 0xCAFEBABF):
+            nfat = struct.unpack_from(">I", m, 4)[0]
+            if not 0 < nfat < 32:  # Java .class files share 0xCAFEBABE; they have a large value here
+                raise NotOurType("CAFEBABE but not a fat Mach-O (Java class?)")
+            fat = True
+            is64 = magic_be == 0xCAFEBABF
+            for i in range(nfat):
+                if is64:
+                    _ct, _st, off, sz = struct.unpack_from(">iiQQ", m, 8 + i * 32)
+                else:
+                    _ct, _st, off, sz = struct.unpack_from(">iiII", m, 8 + i * 20)
+                if off + 32 <= size:
+                    slices.append(_macho_thin(m, off, sz))
+        else:
+            slices.append(_macho_thin(m, 0, size))
+        dylibs = sorted({d for s in slices for d in s["dylibs"]})
+        res = {"path": path, "fat": fat, "archs": [s["arch"] for s in slices],
+               "filetype": slices[0]["filetype"] if slices else None,
+               "min_os": next((s["min_os"] for s in slices if s["min_os"]), None),
+               "dylibs": dylibs, "frameworks": _frameworks(dylibs)}
+        res["class"] = classify_macho(res)
+        res["darling_compatible_arch"] = "x86_64" in res["archs"] or "i386" in res["archs"]
+        return res
+    finally:
+        m.close()
+
+
+# --------------------------------------------------------------------------
+# Extracted .dmg contents
+# --------------------------------------------------------------------------
+FONT_EXT = (".ttf", ".otf", ".ttc", ".otc")
+LINUX_PKG_EXT = (".appimage", ".deb", ".rpm", ".flatpak", ".flatpakref", ".tar.gz", ".tar.xz")
+WIN_EXT = (".exe", ".msi")
+
+
+def _read_plist(p: str) -> dict[str, Any]:
+    try:
+        with open(p, "rb") as f:
+            return plistlib.load(f)
+    except Exception:  # malformed plists are common in the wild; never crash the runner
+        return {}
+
+
+def inspect_app_bundle(app: str) -> dict[str, Any]:
+    plist = _read_plist(os.path.join(app, "Contents", "Info.plist"))
+    exe_name = plist.get("CFBundleExecutable") or os.path.splitext(os.path.basename(app))[0]
+    exe = os.path.join(app, "Contents", "MacOS", exe_name)
+    res: dict[str, Any] = {
+        "path": app,
+        "name": plist.get("CFBundleDisplayName") or plist.get("CFBundleName") or exe_name,
+        "bundle_id": plist.get("CFBundleIdentifier"),
+        "version": plist.get("CFBundleShortVersionString"),
+        "min_macos": plist.get("LSMinimumSystemVersion"),
+        "executable": exe if os.path.isfile(exe) else None,
+    }
+    fw_dir = os.path.join(app, "Contents", "Frameworks")
+    bundled = sorted(e[:-10] for e in os.listdir(fw_dir) if e.endswith(".framework")) \
+        if os.path.isdir(fw_dir) else []
+    res["bundled_frameworks"] = bundled
+    if res["executable"]:
+        try:
+            mi = inspect_macho(exe)
+            res["macho"] = {k: mi[k] for k in ("archs", "frameworks", "class", "min_os",
+                                                "darling_compatible_arch")}
+            res["class"] = mi["class"]
+        except (NotOurType, OSError, struct.error):
+            res["class"] = "unknown"
+    else:
+        res["class"] = "unknown"
+    if "Electron Framework" in bundled:
+        res["class"] = "electron"
+    elif any(b.startswith("Qt") for b in bundled) and res["class"] != "electron":
+        res["class"] = "qt"
+    elif plist.get("NSPrincipalClass") in ("NSApplication",) and res["class"] == "cli":
+        res["class"] = "gui-cocoa"
+    return res
+
+
+def _is_elf(p: str) -> bool:
+    try:
+        with open(p, "rb") as f:
+            return f.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def inspect_bundle(root: str, max_depth: int = 5) -> dict[str, Any]:
+    if not os.path.isdir(root):
+        raise NotOurType("not a directory")
+    out: dict[str, list] = {k: [] for k in ("apps", "pkgs", "fonts", "linux", "windows",
+                                            "elf", "scripts", "images")}
+    root = os.path.abspath(root)
+    if root.lower().endswith(".app") and os.path.isfile(os.path.join(root, "Contents", "Info.plist")):
+        out["apps"].append(inspect_app_bundle(root))   # a single bundle, not its parent folder
+        return {"root": root, **out}
+    for cur, dirs, files in os.walk(root, followlinks=False):
+        depth = cur[len(root):].count(os.sep)
+        keep = []
+        for d in dirs:
+            full = os.path.join(cur, d)
+            if os.path.islink(full) or d.startswith(".") or d.startswith("[HFS+"):
+                continue
+            low = d.lower()
+            if low.endswith(".app"):
+                out["apps"].append(inspect_app_bundle(full))
+            elif low.endswith((".pkg", ".mpkg")):
+                out["pkgs"].append(full)
+            elif depth < max_depth:
+                keep.append(d)
+        dirs[:] = keep
+        for fn in files:
+            full = os.path.join(cur, fn)
+            if os.path.islink(full) or fn.startswith("."):
+                continue
+            low = fn.lower()
+            if low.endswith((".pkg", ".mpkg")):
+                out["pkgs"].append(full)
+            elif low.endswith(FONT_EXT):
+                out["fonts"].append(full)
+            elif low.endswith(LINUX_PKG_EXT):
+                out["linux"].append(full)
+            elif low.endswith(WIN_EXT):
+                out["windows"].append(full)
+            elif low.endswith((".command", ".sh", ".tool")):
+                out["scripts"].append(full)
+            elif low.endswith((".hfs", ".apfs", ".img", ".iso", ".dmg")) or re.match(r"^\d+\.(hfs|apfs)$", low):
+                out["images"].append(full)
+            elif _is_elf(full):
+                out["elf"].append(full)
+    return {"root": root, **out}
+
+
+# --------------------------------------------------------------------------
+# AppImage
+# --------------------------------------------------------------------------
+ELF_MACHINES = {3: "i386", 62: "x86_64", 40: "arm", 183: "aarch64", 243: "riscv64"}
+
+
+def inspect_appimage(path: str) -> dict[str, Any]:
+    with open(path, "rb") as f:
+        head = f.read(64)
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        raise NotOurType("not an ELF file")
+    little = head[5] == 1
+    machine = struct.unpack_from("<H" if little else ">H", head, 18)[0]
+    ai_type = None
+    if head[8:10] == b"AI":
+        ai_type = head[10]
+    st = os.stat(path)
+    return {"path": path, "appimage_type": ai_type, "is_appimage": ai_type in (1, 2),
+            "arch": ELF_MACHINES.get(machine, str(machine)),
+            "executable": bool(st.st_mode & stat.S_IXUSR), "size": st.st_size}
+
+
+# --------------------------------------------------------------------------
+# pbzx (macOS .pkg Payload) -> cpio
+# --------------------------------------------------------------------------
+def pbzx_decode(src: str, dst: str) -> dict[str, Any]:
+    chunks = 0
+    with open(src, "rb") as f, open(dst, "wb") as out:
+        if f.read(4) != b"pbzx":
+            raise NotOurType("not a pbzx stream")
+        f.read(8)  # flags
+        while True:
+            hdr = f.read(16)
+            if len(hdr) < 16:
+                break
+            _flags, length = struct.unpack(">QQ", hdr)
+            data = f.read(length)
+            if data[:6] == b"\xfd7zXZ\x00":
+                out.write(lzma.decompress(data))
+            else:
+                out.write(data)  # stored chunk
+            chunks += 1
+    return {"output": dst, "chunks": chunks}
+
+
+# --------------------------------------------------------------------------
+def main(argv: list[str]) -> int:
+    cmds = {"pe": inspect_pe, "apk": inspect_apk, "macho": inspect_macho,
+            "bundle": inspect_bundle, "appimage": inspect_appimage}
+    if len(argv) == 4 and argv[1] == "pbzx":
+        fn, args = pbzx_decode, argv[2:]
+    elif len(argv) == 3 and argv[1] in cmds:
+        fn, args = cmds[argv[1]], argv[2:]
+    else:
+        sys.stderr.write(__doc__ or "")
+        return 64
+    try:
+        _emit(fn(*args))
+        return 0
+    except NotOurType as exc:
+        _emit({"error": "wrong-type", "detail": str(exc)})
+        return 2
+    except (OSError, struct.error, zipfile.BadZipFile, lzma.LZMAError) as exc:
+        _emit({"error": "io", "detail": str(exc)})
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

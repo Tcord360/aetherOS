@@ -1,0 +1,32 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;
+X-KDE-Submenu=Windows App
+Icon=wine
+Actions=wine;proton;isolated;runtimes;winecfg;
+
+[Desktop Action wine]
+Name=Run with Wine
+Icon=wine
+Exec=aether-open-exe --runner=wine %f
+
+[Desktop Action proton]
+Name=Run with Proton-GE (games)
+Icon=wine
+Exec=aether-open-exe --runner=proton %f
+
+[Desktop Action isolated]
+Name=Run in a separate Windows environment
+Icon=wine
+Exec=aether-open-exe --isolated %f
+
+[Desktop Action runtimes]
+Name=Install Windows runtimes (VC++, fonts)…
+Icon=wine
+Exec=aether-open-exe --runtimes %f
+
+[Desktop Action winecfg]
+Name=Windows environment settings (winecfg)
+Icon=wine
+Exec=aether-open-exe --winecfg %f

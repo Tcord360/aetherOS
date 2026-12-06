@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Android App Installer
+Comment=Install and open Android apps with Waydroid
+Exec=aether-open-apk %f
+TryExec=aether-open-apk
+Icon=waydroid
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+Categories=System;
+MimeType=application/vnd.android.package-archive;application/x-xapk;application/x-apks;
+X-KDE-StartupNotify=false

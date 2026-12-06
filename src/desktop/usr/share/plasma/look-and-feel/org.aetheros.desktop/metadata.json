@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [ { "Name": "AetherOS contributors" } ],
+        "Category": "",
+        "Description": "Top bar with global menu, centred floating dock, Liquid Glass surfaces",
+        "Id": "org.aetheros.desktop",
+        "License": "GPL-2.0-or-later",
+        "Name": "AetherOS",
+        "Version": "1.0"
+    },
+    "X-Plasma-APIVersion": "2"
+}

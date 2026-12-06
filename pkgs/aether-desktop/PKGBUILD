@@ -1,0 +1,23 @@
+# AetherOS — desktop defaults: Plasma layout, spring animations, glass tuner, session
+# Shell/JS/config only; nothing to compile (installed from this repo).
+pkgname=aether-desktop
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="AetherOS Plasma defaults: top bar, magnifying dock, AetherSpring, Liquid Glass tuner"
+arch=(any)
+url="https://example.invalid/aetheros"
+license=(GPL-2.0-or-later GPL-3.0-or-later)
+depends=(plasma-desktop plasma-workspace kwin aether-glass qt6-tools kconfig upower glib2
+         systemd flatpak inter-font ttf-jetbrains-mono)
+optdepends=('power-profiles-daemon: power-saver profile lowers the glass tier')
+backup=(etc/xdg/kwinrc etc/xdg/kdeglobals)
+
+package() {
+  cp -a --no-preserve=ownership "$startdir/../../src/desktop/." "$pkgdir/"
+  # AetherOS Dock (magnifying task manager plasmoid)
+  install -d "$pkgdir/usr/share/plasma/plasmoids"
+  cp -a --no-preserve=ownership "$startdir/../../src/dock/org.aetheros.dock" "$pkgdir/usr/share/plasma/plasmoids/"
+  # start the glass tuner in every graphical session (equivalent of systemctl --global enable)
+  install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+  ln -s ../aether-glass-tuner.service "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/aether-glass-tuner.service"
+}

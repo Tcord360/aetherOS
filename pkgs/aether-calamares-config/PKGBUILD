@@ -1,0 +1,25 @@
+# AetherOS — Calamares installer configuration (live ISO only; removed after install)
+# Config only; Calamares itself is built from the AUR (see pkgs/aur.lock).
+pkgname=aether-calamares-config
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="AetherOS installer configuration, branding and post-install scripts for Calamares"
+arch=(any)
+url="https://example.invalid/aetheros"
+license=(GPL-3.0-or-later)
+depends=(calamares rsync squashfs-tools grub efibootmgr os-prober pciutils sudo)
+
+package() {
+  local s="$startdir/../../src/calamares"
+  install -Dm644 "$s/settings.conf" "$pkgdir/etc/calamares/settings.conf"
+  install -Dm644 -t "$pkgdir/etc/calamares/modules" "$s"/modules/*.conf
+  install -Dm644 -t "$pkgdir/etc/calamares/branding/aetheros" "$s"/branding/aetheros/*
+  install -Dm755 -t "$pkgdir/usr/lib/aether/calamares" "$s"/scripts/*.sh
+  install -Dm644 "$s/aether-install.desktop" "$pkgdir/usr/share/applications/aether-install.desktop"
+  # Optional extra kernel parameters for installed systems (e.g. AppArmor for Snap).
+  if [[ -n ${AETHER_KERNEL_PARAMS_EXTRA:-} ]]; then
+    local extra p
+    for p in $AETHER_KERNEL_PARAMS_EXTRA; do extra+=", \"$p\""; done
+    sed -i "s/^kernel_params: \[ \(.*\) \]/kernel_params: [ \1$extra ]/" "$pkgdir/etc/calamares/modules/grubcfg.conf"
+  fi
+}

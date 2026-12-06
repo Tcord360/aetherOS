@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=AppImage Launcher
+Comment=Run or integrate AppImage applications
+Exec=aether-open-appimage %f
+TryExec=aether-open-appimage
+Icon=application-x-executable
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+Categories=System;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+X-KDE-StartupNotify=false

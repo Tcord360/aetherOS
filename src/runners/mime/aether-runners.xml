@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android split-APK bundles are plain zip files; give them their own types so
+     double-click goes to aether-open-apk instead of the archive manager. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-xapk">
+    <comment>Android app bundle (XAPK)</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="application-x-executable"/>
+    <glob pattern="*.xapk"/>
+  </mime-type>
+  <mime-type type="application/x-apks">
+    <comment>Android split APK set</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="application-x-executable"/>
+    <glob pattern="*.apks"/>
+    <glob pattern="*.apkm"/>
+  </mime-type>
+</mime-info>

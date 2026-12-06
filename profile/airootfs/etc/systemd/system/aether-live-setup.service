@@ -1,0 +1,13 @@
+[Unit]
+Description=AetherOS live session setup (live user, installer source)
+ConditionKernelCommandLine=archisobasedir
+After=systemd-sysusers.service local-fs.target
+Before=display-manager.service plasmalogin.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/aether-live-setup
+
+[Install]
+WantedBy=multi-user.target

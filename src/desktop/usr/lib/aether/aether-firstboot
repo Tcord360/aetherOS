@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# aether-firstboot — one-time online setup; retried on every boot until it succeeds.
+set -u
+done_flag=/var/lib/aether/firstboot.done
+mkdir -p /var/lib/aether
+if ! flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
+    echo "aether-firstboot: Flathub not reachable yet; will retry next boot"
+    exit 0
+fi
+touch "$done_flag"

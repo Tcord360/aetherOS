@@ -1,0 +1,11 @@
+[Unit]
+Description=Rebuild the Liquid Glass KWin effect for the installed KWin
+ConditionPathExists=/var/lib/aether/glass-rebuild-needed
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/aether-glass-rebuild
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min

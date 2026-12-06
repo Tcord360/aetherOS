@@ -1,0 +1,11 @@
+# Schedule a rebuild of the out-of-tree Liquid Glass effect whenever KWin changes.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = kwin
+
+[Action]
+Description = Liquid Glass: scheduling rebuild for the new KWin...
+When = PostTransaction
+Exec = /usr/bin/install -D -m 0644 /dev/null /var/lib/aether/glass-rebuild-needed

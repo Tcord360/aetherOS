@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-glass-rebuild — rebuild the Liquid Glass KWin plugin for the installed KWin.
+#
+# Why: KWin's C++ effect API is not ABI-stable, so an out-of-tree effect only loads
+# into the exact KWin version it was compiled against. After a KWin upgrade the
+# old plugin is simply ignored by KWin (no crash) and aether-glass-tuner falls back
+# to the stock Blur effect. This script closes the gap, DKMS-style:
+#
+#   pacman upgrades kwin → 90-aether-glass-kwin.hook touches /var/lib/aether/glass-rebuild-needed
+#   → aether-glass-rebuild.path fires → this script (as root, at idle priority):
+#       waits for pacman's lock, builds the pinned source in /usr/src/aether-glass
+#       as user "nobody" with makepkg, and reinstalls aether-glass with pacman -U.
+#
+# Run manually: sudo aether-glass-rebuild [--force]
+set -euo pipefail
+SRC=/usr/src/aether-glass
+TEMPLATE=/usr/share/aether/glass/PKGBUILD
+WORK=/var/cache/aether/glass-rebuild
+LOG=/var/log/aether-glass-rebuild.log
+FLAG=/var/lib/aether/glass-rebuild-needed
+
+[[ $EUID -eq 0 ]] || { echo "aether-glass-rebuild: run as root (sudo)" >&2; exit 1; }
+exec > >(tee -a "$LOG") 2>&1
+# On failure, park the flag so the .path unit doesn't re-trigger a failing build in a loop;
+# the next KWin upgrade (or a manual run) tries again.
+# shellcheck disable=SC2154  # rc is assigned inside the trap string
+trap 'rc=$?; if ((rc != 0)) && [[ -e $FLAG ]]; then mv -f "$FLAG" "$FLAG.failed"; echo "build failed (exit $rc), see $LOG"; fi' EXIT
+echo "=== $(date -Is) aether-glass-rebuild $*"
+
+# The hook fires inside the pacman transaction; wait (max 15 min) for the lock to go away.
+for ((i = 0; i < 900; i++)); do
+    [[ -e /var/lib/pacman/db.lck ]] || break
+    sleep 1
+done
+[[ ! -e /var/lib/pacman/db.lck ]] || { echo "pacman is still busy; giving up (flag kept, will retry)"; exit 1; }
+
+kwin_now=$(pacman -Q kwin | awk '{print $2}')
+built_for=$(cat /usr/share/aether/glass-built-for-kwin 2>/dev/null || echo none)
+if [[ $built_for == "$kwin_now" && ${1:-} != --force ]]; then
+    echo "aether-glass is already built for kwin $kwin_now"
+    rm -f "$FLAG"
+    exit 0
+fi
+
+missing=$(pacman -T base-devel cmake extra-cmake-modules qt6-tools git || true)
+[[ -z $missing ]] || { echo "missing build dependencies: $missing"; exit 1; }
+
+ver=$(pacman -Q aether-glass | awk '{print $2}')
+rm -rf "$WORK"
+install -d -o nobody -g nobody "$WORK"
+sed -e "s/@PKGVER@/${ver%-*}/" -e "s/@PKGREL@/${ver##*-}/" "$TEMPLATE" >"$WORK/PKGBUILD"
+tar -C "$SRC" -cf "$WORK/kwin-effects-glass.tar" .
+chown -R nobody:nobody "$WORK"
+
+echo "building aether-glass $ver against kwin $kwin_now (was $built_for)"
+nice -n 10 runuser -u nobody -- env HOME="$WORK" bash -c \
+    'cd "$1" && BUILDDIR="$1/build" PKGDEST="$1" SRCDEST="$1" makepkg --cleanbuild --noconfirm --noprogressbar' _ "$WORK"
+
+pkg=$(find "$WORK" -maxdepth 1 -name 'aether-glass-[0-9]*.pkg.tar.*' ! -name '*.sig' | head -n1)
+[[ -n $pkg ]] || { echo "build produced no package"; exit 1; }
+pacman -U --noconfirm "$pkg"
+rm -f "$FLAG"
+echo "=== rebuilt for kwin $kwin_now — the new plugin loads at next login"

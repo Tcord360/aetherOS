@@ -1,0 +1,13 @@
+[Unit]
+Description=AetherOS Liquid Glass tuner (GPU- and power-aware quality tiers)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/aether-glass-tuner --daemon
+Restart=on-failure
+RestartSec=5
+Slice=background.slice
+
+[Install]
+WantedBy=graphical-session.target

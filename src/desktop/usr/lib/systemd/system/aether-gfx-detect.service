@@ -1,0 +1,13 @@
+[Unit]
+Description=AetherOS graphics detection for the desktop session
+Documentation=file:///usr/share/doc/aetheros/ARCHITECTURE.md
+After=systemd-modules-load.service systemd-udev-trigger.service
+Before=display-manager.service plasmalogin.service sddm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/aether/aether-gfx-detect
+
+[Install]
+WantedBy=graphical.target

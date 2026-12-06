@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-waydroid-root — the ONLY privileged step of the .apk pipeline.
+# Invoked exclusively through pkexec (policy: org.aetheros.waydroid-helper).
+# It accepts a fixed set of verbs and never takes paths or free-form input
+# from the unprivileged caller.
+#
+#   start-container        start waydroid-container.service (allowed for local
+#                          active wheel users without a password, see rules.d)
+#   init [vanilla|gapps]   download + initialise Android images, apply GPU and
+#                          window-mode properties (admin password, cached)
+#   gpu-fallback           force software rendering (SwiftShader) and restart
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+
+CFG=/var/lib/waydroid/waydroid.cfg
+log() { printf '[aether-waydroid-root] %s\n' "$*" >&2; }
+
+needs_software_gl() {
+    [[ ${1:-} == force ]] && return 0
+    [[ -d /sys/module/nvidia_drm ]] && return 0       # Waydroid's minigbm/mesa stack can't use NVIDIA's driver
+    compgen -G '/dev/dri/renderD*' >/dev/null || return 0
+    return 1
+}
+
+# set_props KEY=VALUE... — persist Android properties in waydroid.cfg [properties]
+set_props() {
+    python3 -I - "$CFG" "$@" <<'PY'
+import configparser, sys
+path, pairs = sys.argv[1], sys.argv[2:]
+cp = configparser.ConfigParser()
+cp.optionxform = str          # Android property names are case-sensitive
+cp.read(path)
+if not cp.has_section("properties"):
+    cp.add_section("properties")
+for kv in pairs:
+    k, v = kv.split("=", 1)
+    cp.set("properties", k, v)
+with open(path, "w") as f:
+    cp.write(f)
+PY
+}
+
+apply_props() {
+    local props=("persist.waydroid.multi_windows=true")   # each Android app gets its own desktop window
+    if needs_software_gl "${1:-}"; then
+        log "using SwiftShader software rendering"
+        props+=("ro.hardware.gralloc=default" "ro.hardware.egl=swiftshader")
+    fi
+    set_props "${props[@]}"
+    waydroid upgrade --offline   # regenerates waydroid_base.prop from waydroid.cfg
+}
+
+case ${1:-} in
+    start-container)
+        systemctl start waydroid-container.service ;;
+    init)
+        type=VANILLA
+        [[ ${2:-} == gapps ]] && type=GAPPS
+        systemctl start waydroid-container.service
+        if [[ ! -f $CFG ]] || [[ ! -d /var/lib/waydroid/rootfs ]]; then
+            waydroid init -s "$type"
+        fi
+        apply_props
+        systemctl restart waydroid-container.service ;;
+    gpu-fallback)
+        apply_props force
+        systemctl restart waydroid-container.service ;;
+    *)
+        echo "usage: $0 start-container | init [vanilla|gapps] | gpu-fallback" >&2
+        exit 64 ;;
+esac

@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-open-apk — double-click handler for Android .apk / .xapk / .apks files.
+#
+# Waydroid's stock handler runs `waydroid app install %f`, which logs
+# "WayDroid session is stopped" and silently does nothing when Android isn't
+# running. This pipeline walks every precondition in order and waits on real
+# readiness signals instead of sleeping:
+#
+#   1 inspect package (id, ABIs, splits)          aether-inspect apk
+#   2 kernel: binder available?                    /proc/filesystems, /dev/binderfs
+#   3 waydroid-container.service active?           pkexec start-container (no password for wheel)
+#   4 images initialised?                          pkexec init (one-time ~1 GB, admin password)
+#   5 user session running?                        `waydroid status` == RUNNING
+#   6 Android booted?                              `waydroid prop get sys.boot_completed` == 1
+#   7 install, then VERIFY via `waydroid app list`
+#   8 launch in its own window
+#
+# Steps 3–6 run under a lock so two double-clicks can't race the boot.
+set -uo pipefail
+AR_LIBEXEC=${AR_LIBEXEC:-/usr/lib/aether}
+# shellcheck source=../libexec/aether-runner-lib.sh
+. "$AR_LIBEXEC/aether-runner-lib.sh"
+AR_TITLE="Android App"
+ROOT_HELPER=$AR_LIBEXEC/aether-waydroid-root
+SESSION_LOG=$AR_LOGDIR/waydroid-session.log
+BOOT_TIMEOUT=${AETHER_WAYDROID_BOOT_TIMEOUT:-240}
+
+file=${1:-}
+[[ -n $file ]] || { echo "usage: aether-open-apk FILE" >&2; exit 64; }
+file=$(realpath -- "$file" 2>/dev/null || printf '%s' "$file")
+ar_init apk "$file"
+[[ -f $file ]] || ar_die "File not found" "$file"
+name=$(basename -- "$file")
+
+# ------------------------------------------------------------ 1. inspect ---
+info=$(ar_inspect apk "$file") || ar_die "Not an Android package" "“$name” is not a valid .apk/.xapk/.apks file:\n$(ar_json "$info" .detail)"
+ar_log "apk: $(printf '%s' "$info" | tr -d '\n ' | cut -c1-600)"
+pkg=$(ar_json "$info" '.package // empty')
+kind=$(ar_json "$info" .kind)
+label=$(ar_json "$info" '.label // empty')
+[[ -z $label || $label == @* ]] && label=${name%.*}
+[[ -n $pkg ]] || ar_die "Unreadable package" "Could not read the package name from “$name”."
+if [[ $(ar_json "$info" .needs_arm_translation) == true ]]; then
+    ar_question "$AR_TITLE" "“$label” only contains ARM code ($(ar_json "$info" '.abis|join(", ")')).\n\nWaydroid on this PC runs x86_64 Android. ARM-only apps need an ARM translation layer (libndk or libhoudini, installable with the community “waydroid_script”), otherwise they will crash on start.\n\nTry anyway?" "Try anyway" "Cancel" || exit 0
+fi
+
+# ----------------------------------------------------- 2. kernel & tools ---
+ar_have waydroid || ar_die "Waydroid is not installed" "Install it with: sudo pacman -S waydroid"
+[[ ${XDG_SESSION_TYPE:-} == wayland || -n ${WAYLAND_DISPLAY:-} ]] || ar_die "Wayland session required" "Waydroid only runs inside a Wayland session. Log out and pick the Plasma (Wayland) session."
+if ! grep -qw binder /proc/filesystems && [[ ! -e /dev/binderfs/binder-control ]]; then
+    ar_die "Kernel lacks Android binder" "The running kernel ($(uname -r)) has no binder/binderfs support, which Waydroid needs.\n\nBoot the linux-zen or linux-lts kernel from the boot menu, or install binder_linux-dkms."
+fi
+if zgrep -qs '^CONFIG_ANDROID_BINDER_IPC_RUST=y' /proc/config.gz; then
+    ar_log "note: kernel uses the Rust binder driver (Linux >= 6.18); some Waydroid audio/stability regressions were reported with it"
+fi
+
+waydroid_status() { waydroid status 2>&1; }
+
+ar_lock waydroid 900 || ar_die "Android is busy" "Another Android setup step has been running for 15 minutes."
+
+# ------------------------------------------------- 3. container service ---
+if ! systemctl is-active --quiet waydroid-container.service; then
+    ar_progress "$AR_TITLE" "Starting the Android container service…"
+    ar_run pkexec "$ROOT_HELPER" start-container || ar_die "Could not start Android" "waydroid-container.service failed to start.\n\nDetails: journalctl -u waydroid-container"
+fi
+
+# ------------------------------------------------- 4. one-time image init ---
+if waydroid_status | grep -qi "not initialized"; then
+    ar_online || ar_die "Internet connection needed" "The first Android launch downloads the Android system images (about 1 GB)."
+    ar_question "$AR_TITLE" "Android hasn't been set up yet.\n\nAetherOS will download the LineageOS-based Android images (about 1 GB) once. You'll be asked for your password." "Set up Android" "Cancel" || exit 0
+    ar_progress "$AR_TITLE" "Downloading and setting up Android (about 1 GB, first time only)…"
+    ar_run pkexec "$ROOT_HELPER" init vanilla || ar_die "Android setup failed" "Image download or initialisation failed.\n\n$(ar_tail_log 8)"
+fi
+
+# ---------------------------------------------------- 5. user session ---
+if ! waydroid_status | grep -q "Session:.*RUNNING"; then
+    ar_progress "$AR_TITLE" "Starting Android…"
+    ar_log "starting detached waydroid session (log: $SESSION_LOG)"
+    setsid -f waydroid session start >>"$SESSION_LOG" 2>&1 </dev/null
+    for ((i = 0; i < 60; i++)); do
+        waydroid_status | grep -q "Session:.*RUNNING" && break
+        sleep 1
+    done
+    waydroid_status | grep -q "Session:.*RUNNING" || ar_die "Android session did not start" "$(tail -n 8 "$SESSION_LOG" 2>/dev/null)"
+fi
+
+# ---------------------------------------------------- 6. wait for boot ---
+booted=0
+for ((i = 0; i < BOOT_TIMEOUT; i += 2)); do
+    if [[ $(waydroid prop get sys.boot_completed 2>/dev/null | tr -d '[:space:]') == 1 ]]; then
+        booted=1
+        break
+    fi
+    ((i % 10 == 0)) && ar_progress "$AR_TITLE" "Waiting for Android to finish booting… (${i}s)"
+    sleep 2
+done
+if ((!booted)); then
+    hint=""
+    if [[ -d /sys/module/nvidia_drm ]] || ! compgen -G '/dev/dri/renderD*' >/dev/null; then
+        hint="\n\nThis PC has no GPU that Waydroid can use directly. Run: pkexec $ROOT_HELPER gpu-fallback"
+    fi
+    ar_die "Android did not finish booting" "Android didn't report boot completion within ${BOOT_TIMEOUT}s.$hint\n\nSession log: $SESSION_LOG"
+fi
+ar_unlock
+
+# ----------------------------------------------------------- 7. install ---
+installed() { waydroid app list 2>/dev/null | grep -qx "packageName: $pkg"; }
+was_installed=0
+installed && was_installed=1
+ar_progress "$AR_TITLE" "Installing $label…"
+
+if [[ $kind == apk ]]; then
+    ar_run waydroid app install "$file"
+else
+    # Split bundles (.xapk/.apks) need `adb install-multiple`; Waydroid exposes adb over its bridge.
+    ar_have adb || ar_die "android-tools needed" "“$name” is a split-APK bundle, which is installed with adb.\nInstall it with: sudo pacman -S android-tools"
+    tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/aether-apk.XXXXXX")
+    trap 'rm -rf -- "$tmp"; ar_progress_close' EXIT
+    ar_run bsdtar -xf "$file" -C "$tmp" || ar_die "Could not unpack bundle" "$(ar_tail_log 5)"
+    ar_run waydroid adb connect
+    ip=$(waydroid_status | awk -F'\t' '/IP address/ {print $2}')
+    [[ -n $ip && $ip != UNKNOWN ]] || ar_die "No connection to Android" "Waydroid did not report an IP address for adb."
+    mapfile -t apks < <(find "$tmp" -maxdepth 1 -name '*.apk' | sort)
+    ar_run adb -s "$ip:5555" install-multiple -r "${apks[@]}" || ar_die "Installation failed" "adb install-multiple failed.\n\n$(ar_tail_log 6)"
+    while IFS= read -r obb; do
+        [[ -n $obb ]] || continue
+        ar_progress "$AR_TITLE" "Copying game data $(basename -- "$obb")…"
+        ar_run adb -s "$ip:5555" push "$tmp/$obb" "/sdcard/Android/obb/$pkg/$(basename -- "$obb")"
+    done < <(ar_json "$info" '.obb[]?')
+fi
+
+for ((i = 0; i < 90; i++)); do
+    installed && break
+    sleep 1
+done
+if ! installed; then
+    ar_die "Installation failed" "Android did not register “$pkg” after installing “$name”.\n\nCommon causes: the app requires Google Play Services, an ARM-only build, or a newer Android version than Waydroid provides (min SDK $(ar_json "$info" '.min_sdk // "?"')).\n\n$(ar_tail_log 6)"
+fi
+if ((was_installed)); then
+    ar_notify waydroid "$label updated" "$pkg"
+else
+    ar_notify waydroid "$label installed" "It now appears in your app menu."
+fi
+
+# ------------------------------------------------------------ 8. launch ---
+ar_progress_close
+ar_run waydroid app launch "$pkg" || ar_error "Could not launch $label" "$(ar_tail_log 6)"
+exit 0

@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-open-appimage — double-click handler for .AppImage files.
+#
+#   validate ELF + AppImage magic + CPU arch
+#   first open: ask  [Run once] [Add to Applications] (remembered per file hash)
+#   make executable (copying to ~/Applications if the file sits on a noexec/read-only mount)
+#   pick FUSE mode: fusermount3/fusermount present → normal mount, else extract-and-run
+#   launch; if it dies early with a FUSE/libfuse error, retry once with APPIMAGE_EXTRACT_AND_RUN=1
+#
+# Usage: aether-open-appimage [--integrate] FILE.AppImage [ARGS...]
+set -uo pipefail
+AR_LIBEXEC=${AR_LIBEXEC:-/usr/lib/aether}
+# shellcheck source=../libexec/aether-runner-lib.sh
+. "$AR_LIBEXEC/aether-runner-lib.sh"
+AR_TITLE="AppImage"
+APPDIR=${AETHER_APPIMAGE_DIR:-$HOME/Applications}
+DESKTOP_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+PREFS=$AR_CONF/appimages.tsv
+
+force_integrate=0
+[[ ${1:-} == --integrate ]] && { force_integrate=1; shift; }
+file=${1:-}
+shift || true
+[[ -n $file ]] || { echo "usage: aether-open-appimage [--integrate] FILE [ARGS...]" >&2; exit 64; }
+file=$(realpath -- "$file" 2>/dev/null || printf '%s' "$file")
+ar_init appimage "$file"
+[[ -f $file ]] || ar_die "File not found" "$file"
+name=$(basename -- "$file")
+
+info=$(ar_inspect appimage "$file") || ar_die "Not an AppImage" "“$name” is not a Linux executable (no ELF header)."
+arch=$(ar_json "$info" .arch)
+[[ $(ar_json "$info" .is_appimage) == true ]] || ar_log "warning: no AppImage magic; treating as plain ELF"
+host=$(uname -m)
+[[ $arch == "$host" ]] || ar_die "Wrong processor type" "“$name” is built for $arch, but this computer is $host."
+
+key=$(sha256sum -- "$file" | cut -c1-16)
+
+# --- integration: move into ~/Applications and create a menu entry --------
+integrate() {
+    mkdir -p "$APPDIR" "$DESKTOP_DIR"
+    local dst=$APPDIR/$name
+    if [[ $file != "$dst" ]]; then
+        mv -n -- "$file" "$dst" 2>/dev/null || cp -n -- "$file" "$dst" || ar_die "Could not copy" "Failed to place “$name” in ${APPDIR/#$HOME/~}."
+        file=$dst
+    fi
+    chmod u+x -- "$file"
+    local tmp
+    tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/aether-ai.XXXXXX")
+    (cd "$tmp" && "$file" --appimage-extract '*.desktop' >/dev/null 2>&1 \
+        && "$file" --appimage-extract '.DirIcon' >/dev/null 2>&1) || ar_log "metadata extraction failed (type 1 image?)"
+    local src icon_dir icon=application-x-executable
+    src=$(find "$tmp/squashfs-root" -maxdepth 1 -name '*.desktop' 2>/dev/null | head -n1)
+    icon_dir=${XDG_DATA_HOME:-$HOME/.local/share}/icons/aether-appimage
+    if [[ -e $tmp/squashfs-root/.DirIcon ]]; then
+        mkdir -p "$icon_dir"
+        cp -L -- "$tmp/squashfs-root/.DirIcon" "$icon_dir/$key.png" 2>/dev/null && icon=$icon_dir/$key.png
+    fi
+    local out=$DESKTOP_DIR/aether-appimage-$key.desktop
+    {
+        if [[ -n $src ]]; then
+            # keep Name/Comment/Categories/MimeType from the app, replace launch + icon lines
+            grep -vE '^(Exec|TryExec|Icon|X-AppImage-.*)=' "$src" | sed '/^\[Desktop Action/,$d'
+        else
+            printf '[Desktop Entry]\nType=Application\nName=%s\nCategories=Utility;\n' "${name%.*}"
+        fi
+        printf 'Exec=aether-open-appimage "%s" %%U\nTryExec=%s\nIcon=%s\nX-AppImage-Path=%s\n' "$file" "$file" "$icon" "$file"
+    } >"$out"
+    rm -rf -- "$tmp"
+    update-desktop-database -q "$DESKTOP_DIR" 2>/dev/null || true
+    ar_pref_set "$PREFS" "$key" integrated
+    ar_notify "$icon" "${name%.*} added to Applications" "Find it in the app menu; the file lives in ${APPDIR/#$HOME/~}."
+}
+
+choice=$(ar_pref_get "$PREFS" "$key" 2>/dev/null || true)
+if ((force_integrate)); then
+    integrate
+elif [[ -z $choice ]]; then
+    pick=$(ar_menu "$AR_TITLE" "“$name” is an AppImage: a self-contained app downloaded from the internet. Only run AppImages from sources you trust." \
+        integrate "Add to Applications and open" once "Open once" always "Always just open (don't ask again)") || exit 0
+    case $pick in
+        integrate) integrate ;;
+        always) ar_pref_set "$PREFS" "$key" run ;;
+    esac
+fi
+
+# --- make it executable, even from noexec/read-only locations --------------
+mount_opts=$(findmnt -n -o OPTIONS -T "$file" 2>/dev/null || true)
+if [[ ,$mount_opts, == *,noexec,* ]] || { [[ ! -x $file ]] && ! chmod u+x -- "$file" 2>/dev/null; }; then
+    ar_log "file not executable in place (opts: $mount_opts); copying to $APPDIR"
+    mkdir -p "$APPDIR"
+    cp -n -- "$file" "$APPDIR/$name" || ar_die "Could not copy" "“$name” can't be executed where it is and could not be copied to ${APPDIR/#$HOME/~}."
+    file=$APPDIR/$name
+    chmod u+x -- "$file"
+fi
+
+# --- FUSE strategy ----------------------------------------------------------
+if ! ar_have fusermount3 && ! ar_have fusermount || [[ ! -c /dev/fuse ]]; then
+    ar_log "no usable FUSE; using extract-and-run"
+    export APPIMAGE_EXTRACT_AND_RUN=1
+fi
+
+launch() {
+    local start=$SECONDS
+    ar_log "launch: $file $* (extract_and_run=${APPIMAGE_EXTRACT_AND_RUN:-0})"
+    "$file" "$@" >>"$AR_LOG" 2>&1
+    LAUNCH_RC=$?
+    LAUNCH_SECS=$((SECONDS - start))
+    ar_log "exit $LAUNCH_RC after ${LAUNCH_SECS}s"
+}
+
+launch "$@"
+if ((LAUNCH_RC != 0 && LAUNCH_SECS < 10)) && grep -qiE "libfuse\.so\.2|fuse: |fusermount|Cannot mount AppImage" "$AR_LOG" && [[ -z ${APPIMAGE_EXTRACT_AND_RUN:-} ]]; then
+    ar_log "FUSE failure detected; retrying with APPIMAGE_EXTRACT_AND_RUN=1"
+    export APPIMAGE_EXTRACT_AND_RUN=1
+    launch "$@"
+fi
+if ((LAUNCH_RC != 0 && LAUNCH_SECS < 10)); then
+    hint=""
+    grep -qi "error while loading shared libraries" "$AR_LOG" && hint="\n\nThe AppImage expects a system library that isn't installed (see log). The Flatpak version of this app, if one exists, avoids this."
+    grep -qi "GLIBC_" "$AR_LOG" && hint="\n\nIt was built for a newer glibc than this system provides."
+    ar_die "“${name%.*}” failed to start" "It exited with code $LAUNCH_RC.$hint\n\n$(ar_tail_log 8)"
+fi
+exit 0

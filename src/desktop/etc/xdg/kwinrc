@@ -1,0 +1,47 @@
+# AetherOS system-wide KWin defaults (user settings in ~/.config/kwinrc override these).
+# aether-glass-tuner adjusts [Plugins] and [Effect-blurplus] per GPU/power tier at login.
+
+[Plugins]
+# Liquid Glass (kwin-effects-glass, plugin id "glass") replaces the stock blur.
+blurEnabled=false
+glassEnabled=true
+# Spring-style open/close instead of Scale; Magic Lamp for minimise (macOS-like).
+aetherspringEnabled=true
+scaleEnabled=false
+magiclampEnabled=true
+squashEnabled=false
+slidingpopupsEnabled=true
+
+[Effect-blurplus]
+BlurDocks=true
+BlurMenus=true
+BlurStrength=7
+NoiseStrength=1
+Saturation=1.25
+BlurSaturationCompensation=true
+TopCornerRadius=12
+BottomCornerRadius=12
+MenuCornerRadius=10
+DockCornerRadius=20
+RefractionStrength=8
+RefractionEdgeSize=2.4
+RefractionRGBFringing=3
+RimSpecular=true
+RimSpecularScale=8
+RimWidth=16
+
+[org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+# close / minimise / maximise on the left, like macOS
+ButtonsOnLeft=XIA
+ButtonsOnRight=
+BorderSize=None
+BorderSizeAuto=false
+
+[TabBox]
+LayoutName=thumbnail_grid
+
+[Windows]
+# Snap and centre new windows instead of cascading them
+Placement=Centered

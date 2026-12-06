@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for KWin upgrades that need a Liquid Glass rebuild
+
+[Path]
+PathExists=/var/lib/aether/glass-rebuild-needed
+Unit=aether-glass-rebuild.service
+
+[Install]
+WantedBy=paths.target

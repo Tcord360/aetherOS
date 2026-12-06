@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-glass-tuner — chooses the Liquid Glass quality tier for THIS machine and
+# power state, and applies it live to KWin over D-Bus (no logout needed).
+# Runs as a systemd user service inside the Plasma session.
+#
+#   liquid  live backdrop (dual-Kawase blur of what is behind the surface)
+#           + Snell's-law refraction in a rounded bevel + RGB dispersion + rim
+#           specular.            → real GPU, on AC power (or user pinned)
+#   frost   wallpaper-sampled glass (FakeBlur: blurred once, cached) + light
+#           refraction + rim; no per-frame backdrop copies.
+#                                 → on battery, power-saver profile, VM 3D (virgl/SVGA/VBox)
+#   tint    no blur at all; panels switch to opaque so text stays readable.
+#                                 → software rendering (llvmpipe/QPainter), safe graphics
+#                                   boot, or battery < 15 %
+#
+# Robustness: if the Glass plugin fails to load (typically: KWin was upgraded
+# and the out-of-tree plugin hasn't been rebuilt yet), KWin's stock Blur effect
+# is enabled instead, so the desktop degrades instead of breaking.
+#
+# Idle cost: KWin only repaints damaged regions and the glass passes only run
+# for regions being repainted, so a static desktop costs ~nothing. This daemon
+# itself sleeps in `gdbus monitor` and wakes only on UPower/power-profile signals.
+#
+# Usage: aether-glass-tuner [--daemon | --once | --status | --set auto|liquid|frost|tint]
+set -uo pipefail
+
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}/aether/glass.conf
+STATE=${XDG_RUNTIME_DIR:-/tmp}/aether-glass.state
+GLASS=glass       # KWin plugin id of kwin-effects-glass
+GROUP=Effect-blurplus
+TIER="" REASON=""
+
+log() { printf 'aether-glass-tuner: %s\n' "$*" >&2; }
+have() { command -v "$1" >/dev/null 2>&1; }
+QDBUS=$(command -v qdbus6 || command -v qdbus || true)
+[[ -n $QDBUS ]] || { log "qdbus6 not found (install qt6-tools)"; exit 1; }
+
+kwin() { "$QDBUS" org.kde.KWin "$@" 2>/dev/null; }
+fx() { kwin /Effects "org.kde.kwin.Effects.$1" "${@:2}"; }
+kset() { kwriteconfig6 --file kwinrc --group "$1" --key "$2" "$3"; }
+
+wait_for_kwin() {
+    local i
+    for ((i = 0; i < 60; i++)); do
+        kwin /KWin org.kde.KWin.supportInformation >/dev/null && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# ------------------------------------------------------------- detection ---
+gpu_class() { # → hw | vm3d | software
+    local si driver renderer
+    si=$(kwin /KWin org.kde.KWin.supportInformation)
+    [[ -r /run/aether/session.env ]] && grep -q '^AETHER_SAFE_GRAPHICS=1' /run/aether/session.env && { echo software; return; }
+    if ! grep -q '^Compositing Type: OpenGL' <<<"$si"; then
+        echo software   # QPainter backend or compositing off
+        return
+    fi
+    driver=$(sed -n 's/^Driver: //p' <<<"$si")
+    renderer=$(sed -n 's/^OpenGL renderer string: //p' <<<"$si")
+    case "$driver|$renderer" in
+        *LLVMpipe* | *llvmpipe* | *softpipe* | *"Software rasterizer"* | *SwiftShader*) echo software ;;
+        Virgl* | VMware* | VirtualBox* | *virgl* | *SVGA3D*) echo vm3d ;;
+        *)
+            if grep -q '^Virtual Machine: *yes' <<<"$si"; then echo vm3d; else echo hw; fi ;;
+    esac
+}
+
+power_state() { # → "ac|battery <percent> <profile>"
+    local onbat pct prof
+    onbat=$(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery 2>/dev/null | awk '{print $2}')
+    pct=$(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower/devices/DisplayDevice org.freedesktop.UPower.Device Percentage 2>/dev/null | awk '{printf "%d", $2}')
+    prof=$(busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null \
+        || busctl get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null)
+    prof=$(awk -F'"' '{print $2}' <<<"$prof")
+    printf '%s %s %s\n' "$([[ $onbat == true ]] && echo battery || echo ac)" "${pct:-100}" "${prof:-balanced}"
+}
+
+decide() { # sets globals TIER and REASON (no subshell, so REASON survives)
+    local pinned=auto gpu src pct prof
+    [[ -r $CONF ]] && pinned=$(sed -n 's/^TIER=//p' "$CONF" | tail -n1)
+    grep -qo 'aether.glass=[a-z]*' /proc/cmdline && pinned=$(grep -o 'aether.glass=[a-z]*' /proc/cmdline | cut -d= -f2)
+    gpu=$(gpu_class)
+    read -r src pct prof < <(power_state)
+    REASON="gpu=$gpu power=$src/$pct% profile=$prof pinned=${pinned:-auto}"
+    if [[ $gpu == software ]]; then TIER=tint; return; fi   # even a pinned tier can't make llvmpipe fast
+    case ${pinned:-auto} in liquid | frost | tint) TIER=$pinned; return ;; esac
+    if [[ $src == battery ]] && ((pct < 15)); then TIER=tint; return; fi
+    if [[ $prof == power-saver || $src == battery || $gpu == vm3d ]]; then TIER=frost; return; fi
+    TIER=liquid
+}
+
+# --------------------------------------------------------------- presets ---
+preset() {
+    local tier=$1
+    # shared look: macOS-like radii, vibrancy, dither noise to hide banding
+    kset "$GROUP" BlurDocks true
+    kset "$GROUP" BlurMenus true
+    kset "$GROUP" TopCornerRadius 12
+    kset "$GROUP" BottomCornerRadius 12
+    kset "$GROUP" MenuCornerRadius 10
+    kset "$GROUP" DockCornerRadius 20
+    kset "$GROUP" BlurSaturationCompensation true
+    kset "$GROUP" NoiseStrength 1
+    case $tier in
+        liquid)
+            kset "$GROUP" FakeBlur false
+            kset "$GROUP" BlurStrength 7
+            kset "$GROUP" Saturation 1.25
+            kset "$GROUP" RefractionStrength 8        # /20 → IOR 1.40
+            kset "$GROUP" RefractionEdgeSize 2.4      # ×10 → 24 px bevel band
+            kset "$GROUP" RefractionRGBFringing 3     # subtle dispersion at the rim
+            kset "$GROUP" RimSpecular true
+            kset "$GROUP" RimSpecularScale 8
+            kset "$GROUP" RimWidth 16 ;;
+        frost)
+            kset "$GROUP" FakeBlur true
+            kset "$GROUP" FakeBlurImageSourceDesktopWallpaper true
+            kset "$GROUP" BlurStrength 6
+            kset "$GROUP" Saturation 1.15
+            kset "$GROUP" RefractionStrength 5
+            kset "$GROUP" RefractionEdgeSize 2.0
+            kset "$GROUP" RefractionRGBFringing 0
+            kset "$GROUP" RimSpecular true
+            kset "$GROUP" RimSpecularScale 6
+            kset "$GROUP" RimWidth 14 ;;
+    esac
+}
+
+panels_opacity() { # translucent | opaque  (Plasma panel background)
+    local i
+    for ((i = 0; i < 30; i++)); do   # plasmashell may start a few seconds after KWin
+        "$QDBUS" org.kde.plasmashell /PlasmaShell >/dev/null 2>&1 && break
+        sleep 1
+    done
+    "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+        "panels().forEach(function (p) { p.opacity = '$1'; })" >/dev/null 2>&1 || true
+}
+
+apply() {
+    local tier=$1
+    log "applying tier '$tier' ($REASON)"
+    case $tier in
+        liquid | frost)
+            preset "$tier"
+            kset Plugins blurEnabled false
+            kset Plugins "${GLASS}Enabled" true
+            fx unloadEffect blur >/dev/null
+            if [[ $(fx loadEffect "$GLASS") == true ]] || [[ $(fx isEffectLoaded "$GLASS") == true ]]; then
+                fx reconfigureEffect "$GLASS" >/dev/null
+            else
+                log "Glass plugin failed to load — falling back to KWin's built-in Blur"
+                kset Plugins "${GLASS}Enabled" false
+                kset Plugins blurEnabled true
+                kset Effect-blur BlurStrength 10
+                kset Effect-blur NoiseStrength 2
+                fx loadEffect blur >/dev/null
+                have notify-send && notify-send -a AetherOS -i preferences-desktop-effects \
+                    "Liquid Glass paused" "The glass plugin doesn't match this KWin version yet; using standard blur until it is rebuilt (sudo aether-glass-rebuild)."
+            fi
+            kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor "$([[ $tier == liquid ]] && echo 1 || echo 0.8)"
+            panels_opacity translucent ;;
+        tint)
+            kset Plugins "${GLASS}Enabled" false
+            kset Plugins blurEnabled false
+            fx unloadEffect "$GLASS" >/dev/null
+            fx unloadEffect blur >/dev/null
+            kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor 0.5
+            panels_opacity opaque ;;
+    esac
+    kwin /KWin org.kde.KWin.reconfigure >/dev/null
+    printf '%s\n' "$tier" >"$STATE"
+}
+
+evaluate() {
+    decide
+    if [[ ${1:-} == force || $TIER != "$(cat "$STATE" 2>/dev/null)" ]]; then
+        apply "$TIER"
+    fi
+}
+
+status() {
+    wait_for_kwin || { echo "KWin not reachable on the session bus"; return 1; }
+    decide
+    echo "current: $(cat "$STATE" 2>/dev/null || echo none)"
+    echo "would choose: $TIER"
+    echo "because: $REASON"
+    echo "glass loaded: $(fx isEffectLoaded "$GLASS")   blur loaded: $(fx isEffectLoaded blur)"
+}
+
+case ${1:---daemon} in
+    --status) status ;;
+    --once) wait_for_kwin && evaluate force ;;
+    --set)
+        mkdir -p "$(dirname -- "$CONF")"
+        printf 'TIER=%s\n' "${2:?auto|liquid|frost|tint}" >"$CONF"
+        wait_for_kwin && evaluate force ;;
+    --daemon)
+        wait_for_kwin || { log "KWin did not appear on the session bus"; exit 1; }
+        evaluate force
+        # Wake only on power-related signals; a 10-minute tick covers missed signals.
+        {
+            gdbus monitor --system --dest org.freedesktop.UPower 2>/dev/null &
+            gdbus monitor --system --dest org.freedesktop.UPower.PowerProfiles 2>/dev/null &
+            gdbus monitor --system --dest net.hadess.PowerProfiles 2>/dev/null &
+            while sleep 600; do echo tick; done
+        } | while read -r _; do
+            while read -r -t 3 _; do :; done   # coalesce bursts of PropertiesChanged
+            evaluate
+        done ;;
+    *) echo "usage: $0 [--daemon | --once | --status | --set auto|liquid|frost|tint]" >&2; exit 64 ;;
+esac

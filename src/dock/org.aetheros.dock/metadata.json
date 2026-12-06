@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [ { "Name": "AetherOS contributors" } ],
+        "Category": "Windows and Tasks",
+        "Description": "Dock with pinned and running apps and macOS-style spring magnification",
+        "EnabledByDefault": true,
+        "Icon": "preferences-system-windows",
+        "Id": "org.aetheros.dock",
+        "License": "GPL-3.0-or-later",
+        "Name": "AetherOS Dock",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-Provides": [ "org.kde.plasma.multitasking" ]
+}

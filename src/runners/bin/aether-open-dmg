@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-open-dmg — double-click handler for macOS .dmg disk images.
+#
+# What this can and cannot do (shown to the user, not hidden):
+#   ✔ open any unencrypted .dmg (HFS+ or APFS; zlib/bzip2/LZFSE/XZ) without root,
+#     by extracting it read-only with 7-Zip into ~/.cache/aether/dmg/<hash>/
+#   ✔ identify what is inside: .app bundles (and whether they are Cocoa GUI,
+#     Electron, Qt or command-line), .pkg installers, fonts, Linux/Windows builds
+#   ✔ run x86_64 command-line Mach-O tools through Darling, if installed
+#   ✔ unpack .pkg payloads, install bundled fonts, find a Linux version on Flathub
+#   ✘ run native macOS GUI apps (AppKit/SwiftUI/Metal). No open-source layer can
+#     do that reliably today; the honest options are a Linux/Flatpak alternative
+#     or a macOS VM on Apple-licensed hardware.
+#
+# Usage: aether-open-dmg FILE.dmg     |   aether-open-dmg --app DIR.app
+set -uo pipefail
+AR_LIBEXEC=${AR_LIBEXEC:-/usr/lib/aether}
+# shellcheck source=../libexec/aether-runner-lib.sh
+. "$AR_LIBEXEC/aether-runner-lib.sh"
+AR_TITLE="macOS Disk Image"
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/aether/dmg
+
+mode=dmg
+[[ ${1:-} == --app ]] && { mode=app; shift; }
+file=${1:-}
+[[ -n $file ]] || { echo "usage: aether-open-dmg FILE.dmg | --app DIR.app" >&2; exit 64; }
+file=$(realpath -- "$file" 2>/dev/null || printf '%s' "$file")
+ar_init dmg "$file"
+name=$(basename -- "$file")
+
+sevenzip() { # prefer the upstream 7-Zip CLI (Arch: 7zip → 7z / 7zz); p7zip 16.x lacks APFS
+    local b
+    for b in 7zz 7z; do ar_have "$b" && { "$b" "$@"; return; }; done
+    return 127
+}
+
+extract_dmg() { # extract_dmg <image> <dest>; tolerates 7-Zip's refusal of /Applications symlinks
+    local img=$1 dest=$2 rc
+    mkdir -p "$dest"
+    ar_log "+ 7z x $img"
+    sevenzip x -y -bd -paether-no-password "-xr!*:com.apple.*" "-o$dest" -- "$img" >>"$AR_LOG" 2>&1
+    rc=$?
+    if ((rc == 2)) && ! grep -E "^ERROR" "$AR_LOG" | grep -vq "Dangerous link path was ignored"; then
+        rc=0   # the only error was the (expected) "Applications -> /Applications" symlink
+    fi
+    if ((rc != 0)) && grep -qi "Wrong password\|encrypted\|Can not open encrypted" "$AR_LOG"; then
+        return 3
+    fi
+    return "$rc"
+}
+
+offer_flathub() { # offer_flathub <app name>
+    local q=$1
+    if ar_have plasma-discover; then
+        setsid -f plasma-discover --search "$q" >/dev/null 2>&1
+    elif ar_have flatpak; then
+        ar_info "Flathub results for “$q”" "$(flatpak search --columns=name,application "$q" 2>/dev/null | head -n 12)"
+    fi
+}
+
+darling_run() { # darling_run <mach-o path> — CLI tools only; runs in a terminal window
+    local bin=$1
+    # Inside Darling the Linux root is visible as /Volumes/SystemRoot.
+    local inner="/Volumes/SystemRoot$bin"
+    ar_log "darling: $inner"
+    if ar_have konsole; then
+        setsid -f konsole --hold -e darling shell "$inner"
+    else
+        setsid -f xdg-terminal-exec darling shell "$inner"
+    fi
+}
+
+install_fonts() {
+    local dst=${XDG_DATA_HOME:-$HOME/.local/share}/fonts/aether-dmg
+    mkdir -p "$dst"
+    local f n=0
+    while IFS= read -r f; do cp -n -- "$f" "$dst/" && n=$((n + 1)); done < <(ar_json "$scan" '.fonts[]')
+    fc-cache -f "$dst" >/dev/null 2>&1
+    ar_notify preferences-desktop-font "$n font(s) installed" "${dst/#$HOME/~}"
+}
+
+extract_pkg() { # unpack a flat .pkg (xar) and its Payload(s) for inspection — never executes scripts
+    local pkg=$1 out
+    out="$root/../$(basename -- "$pkg").contents"
+    mkdir -p "$out"
+    ar_progress "$AR_TITLE" "Unpacking $(basename -- "$pkg")…"
+    sevenzip x -y -bd "-o$out/xar" -- "$pkg" >>"$AR_LOG" 2>&1 || { ar_error "Could not unpack installer" "$(ar_tail_log 5)"; return; }
+    local p
+    while IFS= read -r -d '' p; do
+        local dest
+        dest="$out/files/$(basename -- "$(dirname -- "$p")")"
+        mkdir -p "$dest"
+        if head -c4 -- "$p" | grep -q pbzx; then
+            python3 -I "$AR_INSPECT" pbzx "$p" "$p.cpio" >>"$AR_LOG" 2>&1 && bsdtar -xf "$p.cpio" -C "$dest" >>"$AR_LOG" 2>&1
+        else
+            bsdtar -xf "$p" -C "$dest" >>"$AR_LOG" 2>&1
+        fi
+    done < <(find "$out/xar" -name Payload -type f -print0)
+    ar_progress_close
+    xdg-open "$out" >/dev/null 2>&1 &
+}
+
+# ---------------------------------------------------- 1. extract or reuse ---
+if [[ $mode == dmg ]]; then
+    [[ -f $file ]] || ar_die "File not found" "$file"
+    ar_have 7zz || ar_have 7z || ar_die "7-Zip is missing" "Install it with: sudo pacman -S 7zip"
+    key=$(ar_hash "$file:$(stat -c %s:%Y -- "$file")")
+    root=$CACHE/$key/volume
+    ar_lock "dmg-$key" 600 || ar_die "Busy" "This disk image is already being opened."
+    if [[ ! -f $CACHE/$key/.complete ]]; then
+        rm -rf -- "${CACHE:?}/$key"
+        ar_progress "$AR_TITLE" "Opening “$name”…"
+        extract_dmg "$file" "$root"
+        rc=$?
+        if ((rc == 3)); then
+            ar_die "Encrypted disk image" "“$name” is password-protected. Encrypted .dmg files can't be opened on Linux without the macOS encryption tools."
+        elif ((rc != 0)); then
+            ar_die "Could not open “$name”" "7-Zip could not read this disk image (exit $rc).\nSparse bundles and some very old formats are not supported.\n\n$(ar_tail_log 6)"
+        fi
+        # Some images extract to raw partition files (*.hfs / *.apfs); descend once more.
+        while IFS= read -r -d '' part; do
+            ar_log "nested filesystem image: $part"
+            extract_dmg "$part" "${part%.*}.d" && rm -f -- "$part"
+        done < <(find "$root" -maxdepth 2 -type f \( -name '*.hfs' -o -name '*.apfs' -o -name '*.hfsx' \) -print0)
+        touch "$CACHE/$key/.complete"
+    fi
+    ar_unlock
+    find "$CACHE" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf -- {} + 2>/dev/null   # expire old extractions
+else
+    [[ -d $file && -f $file/Contents/Info.plist ]] || ar_die "Not a macOS app" "“$name” is not a macOS application bundle."
+    root=$file   # inspect only the bundle itself, never the folder around it
+fi
+
+# ------------------------------------------------------------ 2. inspect ---
+scan=$(ar_inspect bundle "$root") || ar_die "Could not inspect contents" "$(ar_tail_log 5)"
+ar_log "scan: $(printf '%s' "$scan" | tr -d '\n ' | cut -c1-900)"
+napps=$(ar_json "$scan" '.apps | length')
+
+# ---------------------------------------------- 3. explain + offer options ---
+menu=()
+summary=""
+if ((napps > 0)); then
+    app_name=$(ar_json "$scan" '.apps[0].name')
+    class=$(ar_json "$scan" '.apps[0].class')
+    archs=$(ar_json "$scan" '.apps[0].macho.archs // [] | join("+")')
+    exe=$(ar_json "$scan" '.apps[0].executable // empty')
+    case $class in
+        gui-cocoa) summary="“$app_name” is a native macOS app (AppKit/SwiftUI, $archs).\nLinux can't run macOS GUI apps: their frameworks (AppKit, Metal, …) only exist on macOS. Darling's GUI support is still experimental." ;;
+        electron) summary="“$app_name” is an Electron app. These almost always have an official Linux build — check Flathub or the developer's website." ;;
+        qt) summary="“$app_name” is built with Qt, which is cross-platform. A Linux version very likely exists." ;;
+        cli) summary="“$app_name” is a command-line program ($archs). Darling can run many x86_64 command-line macOS tools." ;;
+        *) summary="“$app_name” could not be classified." ;;
+    esac
+    menu+=(flathub "Find “$app_name” for Linux (Discover / Flathub)")
+    if [[ $class == cli && -n $exe ]] && [[ $(ar_json "$scan" '.apps[0].macho.darling_compatible_arch') == true ]]; then
+        if ar_have darling; then
+            menu+=(darling "Run with Darling (experimental)")
+        else
+            summary+="\n(Darling is not installed; AetherOS builds it only with ENABLE_DARLING=1.)"
+        fi
+    fi
+fi
+(($(ar_json "$scan" '.linux | length'))) && menu+=(linux "Open the included Linux build") && summary+="\nThis image also contains a Linux build!"
+(($(ar_json "$scan" '.windows | length'))) && menu+=(windows "Run the included Windows build with Wine")
+(($(ar_json "$scan" '.pkgs | length'))) && menu+=(pkg "Unpack the .pkg installer to look inside (scripts are not run)")
+(($(ar_json "$scan" '.fonts | length'))) && menu+=(fonts "Install the $(ar_json "$scan" '.fonts|length') included font(s)")
+menu+=(browse "Show the contents in the file manager" vm "Why can't this run? (macOS VM notes)")
+[[ -n $summary ]] || summary="“$name” was opened. Choose what to do with its contents."
+
+choice=$(ar_menu "$AR_TITLE — $name" "$summary" "${menu[@]}") || exit 0
+ar_log "choice: $choice"
+case $choice in
+    flathub) offer_flathub "$app_name" ;;
+    darling) darling_run "$exe" ;;
+    linux) xdg-open "$(dirname -- "$(ar_json "$scan" '.linux[0]')")" >/dev/null 2>&1 & ;;
+    windows) exec "$(dirname -- "$0")/aether-open-exe" "$(ar_json "$scan" '.windows[0]')" ;;
+    pkg) extract_pkg "$(ar_json "$scan" '.pkgs[0]')" ;;
+    fonts) install_fonts ;;
+    browse) xdg-open "$root" >/dev/null 2>&1 & ;;
+    vm) ar_info "Running macOS apps" "macOS GUI apps need macOS itself.\n\n• Apple's licence only permits running macOS — including in a VM — on Apple-branded hardware.\n• On a Mac running Linux, a macOS VM (e.g. with quickemu or OSX-KVM on KVM) is the realistic route; GPU acceleration in such VMs is very limited.\n• Darling (darlinghq.org) runs many command-line tools and is working on GUI support; it is not a drop-in replacement today.\n\nThe best option is usually a native Linux or Flatpak alternative." ;;
+esac
+exit 0

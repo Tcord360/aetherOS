@@ -1,0 +1,32 @@
+# Local rebuild recipe used by aether-glass-rebuild (offline: source comes from /usr/src).
+# @PKGVER@/@PKGREL@ are filled in so the rebuild reinstalls the same version.
+pkgname=aether-glass
+pkgver=@PKGVER@
+pkgrel=@PKGREL@
+pkgdesc="Liquid Glass KWin effect (locally rebuilt for the installed KWin)"
+arch=(x86_64)
+url="https://github.com/4v3ngR/kwin-effects-glass"
+license=(GPL-3.0-or-later)
+depends=(kwin kdecoration kcmutils ki18n kguiaddons qt6-base)
+makedepends=(cmake extra-cmake-modules qt6-tools)
+provides=(kwin-effects-glass)
+conflicts=(kwin-effects-glass kwin-effects-glass-git)
+source=("kwin-effects-glass.tar")
+noextract=("kwin-effects-glass.tar")
+sha256sums=('SKIP')
+
+prepare() {
+  mkdir -p src && bsdtar -xf kwin-effects-glass.tar -C src
+}
+
+build() {
+  cmake -B build -S src -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release \
+        -DGLASS_WAYLAND=ON -DGLASS_X11=OFF -DBUILD_TESTING=OFF -Wno-dev
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -d "$pkgdir/usr/share/aether"
+  pacman -Q kwin | awk '{print $2}' >"$pkgdir/usr/share/aether/glass-built-for-kwin"
+}

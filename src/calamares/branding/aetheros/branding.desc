@@ -1,0 +1,32 @@
+---
+componentName:  aetheros
+welcomeStyleCalamares:   false
+welcomeExpandingLogo:   true
+windowExpanding:    normal
+windowSize: 960px,620px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+strings:
+    productName:         "AetherOS"
+    shortProductName:    "AetherOS"
+    version:             "rolling"
+    shortVersion:        "rolling"
+    versionedName:       "AetherOS (rolling)"
+    shortVersionedName:  "AetherOS"
+    bootloaderEntryName: "AetherOS"
+    productUrl:          "https://example.invalid/aetheros"
+    supportUrl:          "https://example.invalid/aetheros/support"
+    knownIssuesUrl:      "https://example.invalid/aetheros/issues"
+    releaseNotesUrl:     "https://example.invalid/aetheros/news"
+images:
+    productIcon:         "logo.svg"
+    productLogo:         "logo.svg"
+    productWelcome:      "logo.svg"
+style:
+   SidebarBackground:        "#1c2433"
+   SidebarText:              "#e8eef7"
+   SidebarTextCurrent:       "#1c2433"
+   SidebarBackgroundCurrent: "#8cc8f2"
+slideshow:               "show.qml"
+slideshowAPI: 2

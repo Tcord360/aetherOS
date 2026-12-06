@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+X-KDE-Submenu=AppImage
+Icon=application-x-executable
+Actions=integrate;run;
+
+[Desktop Action integrate]
+Name=Add to Applications
+Icon=application-x-executable
+Exec=aether-open-appimage --integrate %f
+
+[Desktop Action run]
+Name=Run
+Icon=application-x-executable
+Exec=aether-open-appimage %f

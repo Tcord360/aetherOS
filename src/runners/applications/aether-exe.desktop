@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Windows App Runner
+Comment=Run Windows programs with Wine or Proton-GE
+Exec=aether-open-exe %f
+TryExec=aether-open-exe
+Icon=wine
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+Categories=System;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;
+X-KDE-StartupNotify=false

@@ -1,0 +1,102 @@
+# Builds the AetherOS installer ISO on GitHub's servers and publishes it as a
+# GitHub Release. GitHub limits release files to 2 GiB, so the ISO is split
+# into parts; join them with:  cat aetheros-*.iso.part* > aetheros.iso
+name: Build ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: "Arch Linux Archive date (YYYY/MM/DD) for a reproducible build, or 'live' for today's packages"
+        default: live
+        required: true
+      darling:
+        description: "Also build Darling (macOS CLI layer, adds ~1–2 h)"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "tests/render_glass_preview.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install linters
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q shellcheck desktop-file-utils libxml2-utils glslang-tools python3-yaml nodejs
+      - name: Static checks
+        run: ./build.sh lint
+
+  iso:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Free disk space (the build needs ~25 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift /usr/local/share/powershell
+          sudo docker image prune --all --force >/dev/null
+          sudo mkdir -p /mnt/aether/work /mnt/aether/pkgcache
+          df -h / /mnt
+
+      - uses: actions/checkout@v4
+
+      - name: Build ISO in an Arch Linux container
+        env:
+          SNAPSHOT: ${{ inputs.snapshot || 'live' }}
+          DARLING: ${{ inputs.darling && '1' || '0' }}
+        run: |
+          docker run --rm --privileged \
+            -e AETHER_IN_CONTAINER=1 -e WORK=/work -e OUT=/aetheros/out \
+            -e ARCH_SNAPSHOT="$SNAPSHOT" -e ENABLE_DARLING="$DARLING" \
+            -v "$PWD:/aetheros" -v /mnt/aether/work:/work -v /mnt/aether/pkgcache:/var/cache/pacman/pkg \
+            -w /aetheros docker.io/archlinux/archlinux:base-devel ./build.sh all
+
+      - name: Split ISO into release-sized parts
+        id: split
+        run: |
+          sudo chown -R "$USER" out
+          cd out
+          iso=$(ls -1 *.iso | head -n1)
+          split -b 1900M -d -a 2 "$iso" "$iso.part"
+          sha256sum "$iso".part* > "$iso.parts.sha256"
+          echo "iso=$iso" >>"$GITHUB_OUTPUT"
+          echo "tag=iso-$(date -u +%Y.%m.%d)-run${GITHUB_RUN_NUMBER}" >>"$GITHUB_OUTPUT"
+          ls -la
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISO: ${{ steps.split.outputs.iso }}
+          TAG: ${{ steps.split.outputs.tag }}
+        run: |
+          cd out
+          cat > notes.md <<EOF
+          AetherOS live/installer ISO, built from ${GITHUB_SHA::7} (packages: ${{ inputs.snapshot || 'live' }}).
+
+          **Download all \`.part\` files**, then join and check them:
+
+          \`\`\`bash
+          cat ${ISO}.part* > ${ISO}
+          sha256sum -c ${ISO}.sha256
+          \`\`\`
+
+          Write it to a USB stick or boot it in a VM — see docs/TESTING.md.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "AetherOS ${TAG#iso-}" \
+            --notes-file notes.md "$ISO".part* "$ISO.sha256" "$ISO.parts.sha256"
+
+      - name: Show disk usage on failure
+        if: failure()
+        run: df -h / /mnt; sudo du -sh /mnt/aether/* 2>/dev/null || true

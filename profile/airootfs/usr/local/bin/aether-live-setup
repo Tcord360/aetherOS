@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# aether-live-setup — prepares the LIVE session at every ISO boot (never runs on
+# installed systems: the unit has ConditionKernelCommandLine=archisobasedir and
+# the installer deletes it). Everything it creates lives in the RAM overlay, so
+# none of it is copied by the installer's unpackfs step.
+set -euo pipefail
+U=liveuser
+home=/home/$U
+
+# 1. Passwordless live user with admin rights (live only).
+if ! id "$U" >/dev/null 2>&1; then
+    useradd -m -u 1000 -G wheel,video,audio,input,storage,network -s /bin/bash -c "AetherOS Live" "$U"
+fi
+passwd -d "$U" >/dev/null
+printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$U" >/etc/sudoers.d/10-aether-live
+chmod 0440 /etc/sudoers.d/10-aether-live
+
+# 2. Stable path to the installer's source image for both normal and copytoram boots.
+mkdir -p /run/aether
+for sfs in /run/archiso/copytoram/airootfs.sfs /run/archiso/bootmnt/aether/x86_64/airootfs.sfs; do
+    if [[ -e $sfs ]]; then
+        ln -sfn "$sfs" /run/aether/airootfs.sfs
+        break
+    fi
+done
+
+# 3. Installer icon on the desktop (Plasma only launches executable .desktop files there).
+install -d -o "$U" -g "$U" "$home/Desktop" "$home/.config"
+install -m 0755 -o "$U" -g "$U" /usr/share/applications/aether-install.desktop "$home/Desktop/"
+
+# 4. No lock screen or auto-suspend while someone is installing.
+kwriteconfig6 --file "$home/.config/kscreenlockerrc" --group Daemon --key Autolock false
+kwriteconfig6 --file "$home/.config/kscreenlockerrc" --group Daemon --key LockOnResume false
+for profile in AC Battery LowBattery; do
+    kwriteconfig6 --file "$home/.config/powerdevilrc" --group "$profile" --group SuspendAndShutdown --key AutoSuspendAction 0
+done
+chown -R "$U:$U" "$home/.config"
+echo "aether-live-setup: live user ready; installer source: $(readlink /run/aether/airootfs.sfs || echo MISSING)"

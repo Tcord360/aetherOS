@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install AetherOS
+GenericName=System Installer
+Comment=Install AetherOS to this computer
+Exec=sh -c "sudo -E calamares -D 6 2>&1 | tee /tmp/calamares-run.log"
+Icon=system-software-install
+Terminal=false
+Categories=System;
+Keywords=installer;calamares;install;

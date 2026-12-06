@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [ { "Name": "AetherOS contributors" }, { "Name": "Vlad Zahorodnii (Scale effect)" } ],
+        "Category": "Window Open/Close Animation",
+        "Description": "Windows settle into place with a soft spring when they open, and shrink away when they close",
+        "EnabledByDefault": false,
+        "Id": "aetherspring",
+        "License": "GPL",
+        "Name": "AetherSpring",
+        "Version": "1.0"
+    },
+    "X-KDE-Ordering": 60,
+    "X-KWin-Exclusive-Category": "toplevel-open-close-animation",
+    "X-Plasma-API": "javascript"
+}

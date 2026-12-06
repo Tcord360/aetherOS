@@ -1,0 +1,36 @@
+# AetherOS — double-click runners for .exe/.msi, .apk/.xapk, .dmg and .AppImage
+# Pure shell + Python stdlib; nothing to compile (installed from this repo).
+pkgname=aether-runners
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Zero-setup double-click handlers: Wine/Proton-GE, Waydroid, macOS disk images, AppImages"
+arch=(any)
+url="https://example.invalid/aetheros"
+license=(GPL-3.0-or-later)
+depends=(bash python jq util-linux libarchive desktop-file-utils shared-mime-info xdg-utils
+         kdialog qt6-tools libnotify polkit 7zip)
+optdepends=('wine: run Windows programs'
+            'wine-mono: .NET support for Wine'
+            'wine-gecko: HTML support for Wine'
+            'winetricks: install Windows runtimes on demand'
+            'umu-launcher: run games with GE-Proton outside Steam'
+            'waydroid: run Android apps'
+            'android-tools: install split APK bundles (.xapk/.apks)'
+            'fuse2: older AppImages (libfuse.so.2)'
+            'fuse3: newer static-runtime AppImages'
+            'darling: run x86_64 macOS command-line tools (built from source)'
+            'zenity: dialogs outside Plasma')
+
+package() {
+  local s="$startdir/../../src/runners"
+  install -Dm755 -t "$pkgdir/usr/bin" "$s"/bin/aether-open-{exe,apk,dmg,appimage}
+  install -Dm755 "$s/libexec/aether-inspect" "$pkgdir/usr/lib/aether/aether-inspect"
+  install -Dm644 "$s/libexec/aether-runner-lib.sh" "$pkgdir/usr/lib/aether/aether-runner-lib.sh"
+  install -Dm755 "$s/libexec/aether-waydroid-root" "$pkgdir/usr/lib/aether/aether-waydroid-root"
+  install -Dm644 -t "$pkgdir/usr/share/applications" "$s"/applications/*.desktop
+  install -Dm644 -t "$pkgdir/usr/share/kio/servicemenus" "$s"/servicemenus/*.desktop
+  install -Dm644 "$s/mime/aether-runners.xml" "$pkgdir/usr/share/mime/packages/aether-runners.xml"
+  install -Dm644 "$s/mimeapps.list" "$pkgdir/etc/xdg/mimeapps.list"
+  install -Dm644 "$s/polkit/org.aetheros.runners.policy" "$pkgdir/usr/share/polkit-1/actions/org.aetheros.runners.policy"
+  install -Dm644 "$s/polkit/49-aetheros-waydroid.rules" "$pkgdir/usr/share/polkit-1/rules.d/49-aetheros-waydroid.rules"
+}
