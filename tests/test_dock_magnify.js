@@ -18,7 +18,7 @@ test("metrics: zoomed icons fill the plate, resting = max/zoom", () => {
     const m = M.metrics(80, 1.5, true);
     assert.strictEqual(m.max <= 80 - m.padTop - m.padBottom, true);
     assert.ok(Math.abs(m.rest * 1.5 - m.max) <= 1);
-    assert.strictEqual(M.metrics(80, 1.5, false).rest, 80 - 7 - 8);   // magnification off
+    assert.strictEqual(M.metrics(80, 1.5, false).rest, 80 - 3 - 7);   // magnification off
 });
 
 test("no hover → every scale is 1", () => {

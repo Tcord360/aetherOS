@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
 <!-- AetherOS panel background: 20px corners matching the glass DockCornerRadius. -->
 <defs><style type="text/css" id="current-color-scheme">.ColorScheme-Background{color:#eff0f1;}.ColorScheme-Text{color:#232629;}</style></defs>
-<g id="topleft"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M0,20 A20,20 0 0 1 20,0 L20,20 Z"/><path class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" d="M0,20 A20,20 0 0 1 20,0 L20,1 A19,19 0 0 0 1,20 Z"/></g>
-<g id="topright"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M40,0 A20,20 0 0 1 60,20 L40,20 Z"/><path class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" d="M40,0 A20,20 0 0 1 60,20 L59,20 A19,19 0 0 0 40,1 Z"/></g>
-<g id="bottomleft"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M0,40 L20,40 L20,60 A20,20 0 0 1 0,40 Z"/><path class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" d="M20,60 A20,20 0 0 1 0,40 L1,40 A19,19 0 0 0 20,59 Z"/></g>
-<g id="bottomright"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M40,40 L60,40 A20,20 0 0 1 40,60 Z"/><path class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" d="M60,40 A20,20 0 0 1 40,60 L40,59 A19,19 0 0 0 59,40 Z"/></g>
-<g id="top"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="20" y="0" width="20" height="20"/><rect class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" x="20" y="0" width="20" height="1"/></g>
-<g id="bottom"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="20" y="40" width="20" height="20"/><rect class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" x="20" y="59" width="20" height="1"/></g>
-<g id="left"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="0" y="20" width="20" height="20"/><rect class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" x="0" y="20" width="1" height="20"/></g>
-<g id="right"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="40" y="20" width="20" height="20"/><rect class="ColorScheme-Text" style="fill:currentColor;fill-opacity:0.12" x="59" y="20" width="1" height="20"/></g>
+<g id="topleft"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M0,20 A20,20 0 0 1 20,0 L20,20 Z"/><path style="fill:#ffffff;fill-opacity:0.55" d="M0,20 A20,20 0 0 1 20,0 L20,1 A19,19 0 0 0 1,20 Z"/></g>
+<g id="topright"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M40,0 A20,20 0 0 1 60,20 L40,20 Z"/><path style="fill:#ffffff;fill-opacity:0.55" d="M40,0 A20,20 0 0 1 60,20 L59,20 A19,19 0 0 0 40,1 Z"/></g>
+<g id="bottomleft"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M0,40 L20,40 L20,60 A20,20 0 0 1 0,40 Z"/><path style="fill:#ffffff;fill-opacity:0.55" d="M20,60 A20,20 0 0 1 0,40 L1,40 A19,19 0 0 0 20,59 Z"/></g>
+<g id="bottomright"><path class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" d="M40,40 L60,40 A20,20 0 0 1 40,60 Z"/><path style="fill:#ffffff;fill-opacity:0.55" d="M60,40 A20,20 0 0 1 40,60 L40,59 A19,19 0 0 0 59,40 Z"/></g>
+<g id="top"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="20" y="0" width="20" height="20"/><rect style="fill:#ffffff;fill-opacity:0.7" x="20" y="0" width="20" height="1"/></g>
+<g id="bottom"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="20" y="40" width="20" height="20"/><rect style="fill:#ffffff;fill-opacity:0.55" x="20" y="59" width="20" height="1"/></g>
+<g id="left"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="0" y="20" width="20" height="20"/><rect style="fill:#ffffff;fill-opacity:0.55" x="0" y="20" width="1" height="20"/></g>
+<g id="right"><rect class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="40" y="20" width="20" height="20"/><rect style="fill:#ffffff;fill-opacity:0.55" x="59" y="20" width="1" height="20"/></g>
 <rect id="center" class="ColorScheme-Background" style="fill:currentColor;fill-opacity:1" x="20" y="20" width="20" height="20"/>
-<rect id="hint-top-margin" style="fill:none" x="80" y="0" width="4" height="4"/>
-<rect id="hint-bottom-margin" style="fill:none" x="80" y="10" width="4" height="4"/>
+<rect id="hint-top-margin" style="fill:none" x="80" y="0" width="2" height="2"/>
+<rect id="hint-bottom-margin" style="fill:none" x="80" y="10" width="2" height="2"/>
 <rect id="hint-left-margin" style="fill:none" x="80" y="20" width="12" height="4"/>
 <rect id="hint-right-margin" style="fill:none" x="80" y="30" width="12" height="4"/>
 <rect id="hint-stretch-borders" style="fill:none" x="80" y="40" width="1" height="1"/>

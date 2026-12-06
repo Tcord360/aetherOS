@@ -33,7 +33,7 @@ STAMP = CONFIG / "setup-done"
 FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 # Dock presets: panel thickness in grid units (≈18 px each) for Small/Medium/Large.
-DOCK_SIZES = {"small": 3.6, "medium": 4.4, "large": 5.4}
+DOCK_SIZES = {"small": 3.8, "medium": 4.6, "large": 5.6}
 
 
 def is_live() -> bool:

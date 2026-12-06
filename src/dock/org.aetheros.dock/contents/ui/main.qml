@@ -32,7 +32,7 @@ PlasmoidItem {
     readonly property bool magnifyEnabled: Plasmoid.configuration.magnification
     readonly property real zoom: Math.min(2.2, Math.max(1.0, Plasmoid.configuration.zoom))
     readonly property real sigma: 1.0
-    readonly property int spacing: 6
+    readonly property int spacing: 8
     readonly property var metrics: Magnify.metrics(thickness, zoom, magnifyEnabled)
     readonly property int restSize: metrics.rest
     readonly property int step: restSize + spacing

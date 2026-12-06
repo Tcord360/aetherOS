@@ -7,7 +7,7 @@ import "../../dock/org.aetheros.dock/contents/ui/magnify.js" as Magnify
 Item {
     id: root
     property bool magnify: true
-    property real zoom: 1.6
+    property real zoom: 1.3
     property real thickness: 80
     property int count: 7
     readonly property int spacing: 6

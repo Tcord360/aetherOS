@@ -64,7 +64,10 @@ gpu_class() { # → hw | vm3d | llvmpipe (OpenGL on the CPU) | software (no Open
     renderer=$(sed -n 's/^OpenGL renderer string: //p' <<<"$si")
     case "$driver|$renderer" in
         *LLVMpipe* | *llvmpipe* | *softpipe* | *"Software rasterizer"* | *SwiftShader*) echo llvmpipe ;;
-        Virgl* | VMware* | VirtualBox* | *virgl* | *SVGA3D*) echo vm3d ;;
+        # VirtualBox/VMware SVGA3D: the glass shaders can hang the guest's 3D driver (full
+        # freeze on dock hover) → treat like CPU rendering and use KWin's stock blur.
+        VMware* | VirtualBox* | *SVGA3D*) echo llvmpipe ;;
+        Virgl* | *virgl*) echo vm3d ;;
         *)
             if grep -q '^Virtual Machine: *yes' <<<"$si"; then echo vm3d; else echo hw; fi ;;
     esac

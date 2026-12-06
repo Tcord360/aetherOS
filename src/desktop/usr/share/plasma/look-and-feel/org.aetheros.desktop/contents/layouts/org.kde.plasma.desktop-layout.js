@@ -33,7 +33,7 @@ var dock = new Panel;
 dock.location = "bottom";
 dock.alignment = "center";
 dock.lengthMode = "fit";                       // width follows the dock's (constant) length
-dock.height = Math.round(gridUnit * 4.4);      // ≈ 44 px resting / 70 px magnified icons
+dock.height = Math.round(gridUnit * 4.6);      // ≈ 52 px resting / 68 px magnified icons (Cutefish-sized)
 dock.floating = true;
 dock.hiding = "dodgewindows";                  // slides away when a window overlaps it
 dock.opacity = "translucent";
@@ -49,4 +49,4 @@ tasks.writeConfig("launchers", [
     "applications:aether-setup.desktop"
 ].join(","));
 tasks.writeConfig("magnification", true);
-tasks.writeConfig("zoom", 1.6);
+tasks.writeConfig("zoom", 1.3);

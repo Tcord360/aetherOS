@@ -30,7 +30,7 @@ ApplicationWindow {
     property string accent: "#3daee9"
     property string glass: backend.glassTier
     property bool dockMagnify: true
-    property real dockZoom: 1.6
+    property real dockZoom: 1.3
     property string dockSize: "medium"
     property bool dockAutohide: false
     readonly property var dockThickness: ({ small: 65, medium: 79, large: 97 })

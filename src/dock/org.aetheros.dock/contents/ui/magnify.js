@@ -15,8 +15,8 @@ function falloff(d, sigma) {
 // Icon sizes derived from the panel thickness so the dock adapts when the user
 // resizes the panel: zoomed icons fill the plate, resting icons are 1/zoom of that.
 function metrics(thickness, zoom, enabled) {
-    var padTop = 7;                         // breathing room above a fully zoomed icon
-    var padBottom = 8;                      // room for the running-app indicator
+    var padTop = 3;                         // breathing room above a fully zoomed icon
+    var padBottom = 7;                      // room for the running-app indicator
     var maxSize = Math.max(16, thickness - padTop - padBottom);
     var z = enabled ? Math.max(1, zoom) : 1;
     var rest = Math.max(16, Math.floor(maxSize / z));
