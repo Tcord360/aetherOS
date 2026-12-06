@@ -15,3 +15,4 @@ etc/systemd/system/multi-user.target.wants/vmtoolsd.service                     
 etc/systemd/system/multi-user.target.wants/waydroid-container.service            /usr/lib/systemd/system/waydroid-container.service
 etc/systemd/system/network-online.target.wants/NetworkManager-wait-online.service /usr/lib/systemd/system/NetworkManager-wait-online.service
 etc/systemd/system/sockets.target.wants/cups.socket                              /usr/lib/systemd/system/cups.socket
+etc/systemd/system/multi-user.target.wants/aether-nvidia-autoinstall.service /usr/lib/systemd/system/aether-nvidia-autoinstall.service

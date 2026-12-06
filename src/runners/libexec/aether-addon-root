@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# aether-addon-root — installs optional components that are NOT on the ISO (to keep it a single
+# < 2 GiB download). Invoked through pkexec (policy: org.aetheros.addon-helper) or by root
+# services. Accepts only fixed set names; never takes package names from the caller.
+#
+#   windows     Wine (pure WoW64), Mono, Gecko, winetricks, umu-launcher   (~350 MB download)
+#   nvidia      nvidia-open-dkms + utils + kernel headers                  (~400 MB, builds a module)
+#   glass-dev   toolchain to rebuild the Liquid Glass plugin after KWin updates
+#   cjk-fonts   Noto CJK fonts (Chinese/Japanese/Korean)
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+case ${1:-} in
+    windows) pkgs=(wine wine-mono wine-gecko winetricks umu-launcher) ;;
+    nvidia) pkgs=(nvidia-open-dkms nvidia-utils nvidia-settings linux-zen-headers) ;;
+    glass-dev) pkgs=(base-devel cmake extra-cmake-modules qt6-tools vulkan-headers wayland-protocols git) ;;
+    cjk-fonts) pkgs=(noto-fonts-cjk) ;;
+    *) echo "usage: aether-addon-root windows|nvidia|glass-dev|cjk-fonts" >&2; exit 2 ;;
+esac
+# Live session: only refresh databases (a full upgrade would land in RAM); installed: full -Syu,
+# because a partial upgrade is unsupported on Arch.
+if [[ -d /run/archiso ]]; then sync=-Sy; else sync=-Syu; fi
+exec pacman "$sync" --needed --noconfirm "${pkgs[@]}"

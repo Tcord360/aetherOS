@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# aether-nvidia-autoinstall — first boot of an INSTALLED system with an NVIDIA GPU: download
+# nvidia-open-dkms (not on the ISO, to keep it < 2 GiB). nouveau/NVK keeps the desktop working
+# until the next reboot. Opt out: touch /etc/aether/no-nvidia-autoinstall
+set -u
+done_flag=/var/lib/aether/nvidia-autoinstall.done
+[[ -e /etc/aether/no-nvidia-autoinstall || -e $done_flag ]] && exit 0
+grep -qs '^0x10de$' /sys/bus/pci/devices/*/vendor || { mkdir -p "${done_flag%/*}"; touch "$done_flag"; exit 0; }
+pacman -Qq nvidia-utils >/dev/null 2>&1 && { touch "$done_flag"; exit 0; }
+for _ in $(seq 1 60); do getent hosts archlinux.org >/dev/null && break; sleep 5; done
+if /usr/lib/aether/aether-addon-root nvidia; then
+    mkdir -p "${done_flag%/*}"; touch "$done_flag"
+    systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service 2>/dev/null || true
+    echo "NVIDIA driver installed; it is used after the next reboot"
+else
+    echo "NVIDIA driver download failed (offline?); will retry next boot" >&2
+fi

@@ -14,8 +14,9 @@ bootmodes=('bios.syslinux' 'uefi.systemd-boot')
 arch="x86_64"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-# zstd decompresses ~3x faster than xz: noticeably quicker live boot for a ~10% larger ISO.
-airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
+# xz + x86 BCJ filter: ~10-15% smaller than zstd (keeps the ISO a single < 2 GiB GitHub asset);
+# live boot decompresses a little slower.
+airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
 kernel_params_x86_64="quiet loglevel=3 rd.udev.log_level=3"
 file_permissions=(
   ["/etc/shadow"]="0:0:400"

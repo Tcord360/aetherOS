@@ -38,7 +38,7 @@ package_aether-glass() {
 
 package_aether-glass-rebuilder() {
   pkgdesc="Automatically rebuilds aether-glass after KWin upgrades (DKMS-style, offline)"
-  depends=(aether-glass base-devel cmake extra-cmake-modules qt6-tools vulkan-headers wayland-protocols git)
+  depends=(aether-glass aether-runners)   # toolchain is fetched on demand by aether-addon-root glass-dev
   local s="$startdir/../../src/glass"
   install -Dm755 "$s/aether-glass-rebuild" "$pkgdir/usr/bin/aether-glass-rebuild"
   install -Dm644 "$s/90-aether-glass-kwin.hook" "$pkgdir/usr/share/libalpm/hooks/90-aether-glass-kwin.hook"

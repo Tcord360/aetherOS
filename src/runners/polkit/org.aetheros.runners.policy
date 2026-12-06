@@ -16,4 +16,15 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/aether/aether-waydroid-root</annotate>
   </action>
+  <action id="org.aetheros.addon-helper">
+    <description>Download an optional AetherOS component</description>
+    <message>Authentication is required to install an optional component (for example Windows app support)</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/aether/aether-addon-root</annotate>
+  </action>
 </policyconfig>

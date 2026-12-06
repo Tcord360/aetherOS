@@ -87,8 +87,8 @@ fi
 cat /run/aether/session.env 2>/dev/null | grep -v '^#' | sed 's/^/      /'
 
 H "Windows (.exe)"
-have wine && P "wine $(wine --version 2>/dev/null)" || F "wine missing"
-have winetricks && P "winetricks present" || W "winetricks missing (runtime installs disabled)"
+have wine && P "wine $(wine --version 2>/dev/null)" || W "wine not installed yet (downloads on first .exe double-click)"
+have winetricks && P "winetricks present" || W "winetricks not installed yet (comes with Windows support)"
 have umu-run && P "umu-launcher present (Proton-GE path)" || W "umu-launcher missing (Proton path disabled)"
 
 H "Android (.apk)"
@@ -97,7 +97,7 @@ if grep -qw binder /proc/filesystems || [[ -e /dev/binderfs/binder-control ]]; t
 else
     F "no binder in kernel $(uname -r) — Waydroid cannot start"
 fi
-zgrep -qs '^CONFIG_ANDROID_BINDER_IPC_RUST=y' /proc/config.gz && W "kernel uses the Rust binder driver (Linux ≥ 6.18): watch for Waydroid audio/stability issues; linux-lts is in the boot menu"
+zgrep -qs '^CONFIG_ANDROID_BINDER_IPC_RUST=y' /proc/config.gz && W "kernel uses the Rust binder driver (Linux ≥ 6.18): watch for Waydroid audio/stability issues"
 systemctl is-active --quiet waydroid-container.service && P "waydroid-container.service active" || F "waydroid-container.service not active"
 have waydroid && waydroid status 2>&1 | sed 's/^/      /' | head -n 4
 

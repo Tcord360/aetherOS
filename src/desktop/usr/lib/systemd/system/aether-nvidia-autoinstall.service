@@ -1,0 +1,15 @@
+[Unit]
+Description=AetherOS: download the NVIDIA driver on first boot (installed systems only)
+ConditionPathExists=!/run/archiso
+ConditionPathExists=!/var/lib/aether/nvidia-autoinstall.done
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/aether/aether-nvidia-autoinstall
+Nice=10
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target

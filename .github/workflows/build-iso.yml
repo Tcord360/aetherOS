@@ -63,39 +63,64 @@ jobs:
             -v "$PWD:/aetheros" -v /mnt/aether/work:/work -v /mnt/aether/pkgcache:/var/cache/pacman/pkg \
             -w /aetheros docker.io/archlinux/archlinux:base-devel ./build.sh all
 
-      - name: Split ISO into release-sized parts
-        id: split
+      - name: Size report (largest packages in the live system)
+        if: always()
+        run: |
+          db=/mnt/aether/work/iso/x86_64/airootfs/var/lib/pacman/local
+          sudo find "$db" -name desc -print0 2>/dev/null | sudo xargs -0 -r awk '
+            /^%NAME%/{getline n} /^%SIZE%/{getline z; printf "%8.1f MiB  %s\n", z/1048576, n}' \
+            | sort -rn | head -40 || true
+
+      - name: Check the ISO fits in one release file (< 2 GiB)
+        id: iso
         run: |
           sudo chown -R "$USER" out
           cd out
-          iso=$(ls -1 *.iso | head -n1)
-          split -b 1900M -d -a 2 "$iso" "$iso.part"
-          sha256sum "$iso".part[0-9][0-9] > "$iso.parts.sha256"
-          echo "iso=$iso" >>"$GITHUB_OUTPUT"
-          echo "tag=iso-$(date -u +%Y.%m.%d)-run${GITHUB_RUN_NUMBER}" >>"$GITHUB_OUTPUT"
-          ls -la
+          src=$(ls -1 *.iso | head -n1)
+          size=$(stat -c %s "$src")
+          printf 'ISO size: %s bytes (%.2f GiB)\n' "$size" "$(echo "$size/1073741824" | bc -l)"
+          if (( size >= 2147483648 )); then
+            echo "::error::ISO is $(numfmt --to=iec "$size") — GitHub release files must be < 2 GiB. Trim profile/packages.x86_64."
+            exit 1
+          fi
+          mv "$src" AetherOS-x86_64.iso
+          sha=$(sha256sum AetherOS-x86_64.iso | cut -d' ' -f1)
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          echo "size=$(numfmt --to=iec --suffix=B "$size")" >>"$GITHUB_OUTPUT"
+          echo "tag=v$(date -u +%Y.%m.%d)" >>"$GITHUB_OUTPUT"
 
-      - name: Publish GitHub Release
+      - name: Publish release (only the newest one is kept)
         env:
           GH_TOKEN: ${{ github.token }}
-          ISO: ${{ steps.split.outputs.iso }}
-          TAG: ${{ steps.split.outputs.tag }}
+          TAG: ${{ steps.iso.outputs.tag }}
+          SHA: ${{ steps.iso.outputs.sha }}
+          SIZE: ${{ steps.iso.outputs.size }}
         run: |
           cd out
           cat > notes.md <<EOF
-          AetherOS live/installer ISO, built from ${GITHUB_SHA::7} (packages: ${{ inputs.snapshot || 'live' }}).
+          ## Download
 
-          **Download all \`.part\` files**, then join and check them:
+          | File | For | Size |
+          |---|---|---|
+          | **AetherOS-x86_64.iso** | Intel/AMD PCs and x86-64 virtual machines | ${SIZE} |
 
-          \`\`\`bash
-          cat ${ISO}.part[0-9][0-9] > ${ISO}
-          sha256sum -c ${ISO}.sha256
+          Boot it from a USB stick (Ventoy, balenaEtcher, Rufus in DD mode) or attach it to a VM, then choose **Install AetherOS**.
+
+          <details><summary>SHA-256 checksum</summary>
+
           \`\`\`
+          ${SHA}  AetherOS-x86_64.iso
+          \`\`\`
+          </details>
 
-          Write it to a USB stick or boot it in a VM — see docs/TESTING.md.
+          Built from ${GITHUB_SHA::7}. Wine, the NVIDIA driver and CJK fonts download automatically the first time they're needed.
           EOF
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "AetherOS ${TAG#iso-}" \
-            --notes-file notes.md "$ISO".part[0-9][0-9] "$ISO.sha256" "$ISO.parts.sha256"
+          # one tidy release: remove every older release and its tag
+          for t in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'); do
+            gh release delete "$t" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "AetherOS ${TAG#v}" --latest \
+            --notes-file notes.md AetherOS-x86_64.iso
 
       - name: Show disk usage on failure
         if: failure()

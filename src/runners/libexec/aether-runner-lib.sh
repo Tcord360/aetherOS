@@ -125,6 +125,23 @@ ar_error() {
 
 ar_die() { ar_error "$@"; exit 1; }
 
+# Wine is not on the ISO (size); offer the one-time download the first time it is needed.
+# Returns 0 when wine is available afterwards. AR_ASSUME_YES=1 skips the question (setup wizard).
+ar_ensure_wine() {
+    ar_have wine && return 0
+    if [[ ${AR_ASSUME_YES:-0} != 1 ]] && ar_have kdialog; then
+        kdialog --title "Windows app support" --yes-label "Download" --no-label "Cancel" --yesno \
+            "Running Windows programs needs Wine, a one-time download of about 350 MB.\n\nDownload and install it now?" || return 1
+    fi
+    ar_notify system-software-install "Installing Windows app support" "Downloading Wine — this can take a few minutes…"
+    if pkexec /usr/lib/aether/aether-addon-root windows >>"$AR_LOG" 2>&1; then
+        hash -r; ar_have wine
+    else
+        ar_error "Windows app support could not be installed" "Check your internet connection and try again.\n\n$(ar_tail_log)"
+        return 1
+    fi
+}
+
 ar_question() { # ar_question <title> <text> [yes-label] [no-label] → 0 = yes
     local text
     text=$(ar_text "$2")

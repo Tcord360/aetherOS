@@ -62,7 +62,7 @@ if [[ $action == prepare ]]; then
     if [[ $runner == proton ]]; then
         ar_run umu-run "" || exit 1
     else
-        ar_have wine || { ar_log "wine missing"; exit 1; }
+        AR_ASSUME_YES=1 ar_ensure_wine || { ar_log "wine missing"; exit 1; }
         ar_run wineboot --init && ar_run wineserver -w || exit 1
     fi
     printf '%s\n' "$(wine --version 2>/dev/null || echo unknown) $(date -Is)" >"$WINEPREFIX/.aether-ready"
@@ -123,7 +123,7 @@ if [[ $runner == proton ]] && ! ar_have umu-run; then
     ar_log "umu-run missing; falling back to wine"
     runner=wine
 fi
-ar_have wine || ar_die "Wine is not installed" "Install it with:\n  sudo pacman -S wine wine-mono wine-gecko winetricks"
+ar_ensure_wine || exit 1
 
 if ((isolated)); then
     prefix=$AR_DATA/$runner/apps/$(ar_slug "$file")-$key

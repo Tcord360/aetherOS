@@ -176,7 +176,7 @@ class Backend(QObject):
     def prepareWindows(self) -> None:
         self._run("windows", ["aether-open-exe", "--prepare"], "Windows apps are ready to run",
                   "Setting up Wine failed — double-clicking an .exe will retry and show details",
-                  running_msg="Creating the Windows environment (about 30 seconds)…")
+                  running_msg="Downloading Wine (~350 MB) and creating the Windows environment…")
 
     @Slot()
     def prepareAndroid(self) -> None:

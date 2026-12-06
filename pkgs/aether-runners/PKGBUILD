@@ -27,6 +27,7 @@ package() {
   install -Dm755 "$s/libexec/aether-inspect" "$pkgdir/usr/lib/aether/aether-inspect"
   install -Dm644 "$s/libexec/aether-runner-lib.sh" "$pkgdir/usr/lib/aether/aether-runner-lib.sh"
   install -Dm755 "$s/libexec/aether-waydroid-root" "$pkgdir/usr/lib/aether/aether-waydroid-root"
+  install -Dm755 "$s/libexec/aether-addon-root" "$pkgdir/usr/lib/aether/aether-addon-root"
   install -Dm644 -t "$pkgdir/usr/share/applications" "$s"/applications/*.desktop
   install -Dm644 -t "$pkgdir/usr/share/kio/servicemenus" "$s"/servicemenus/*.desktop
   install -Dm644 "$s/mime/aether-runners.xml" "$pkgdir/usr/share/mime/packages/aether-runners.xml"
