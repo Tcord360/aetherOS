@@ -27,7 +27,7 @@ Prebuilt ISOs are published under **Releases** by the *Build ISO* GitHub Actions
 parts. Download every `.part` file, then:
 
 ```bash
-cat aetheros-*.iso.part* > aetheros.iso
+cat aetheros-*.iso.part[0-9][0-9] > aetheros.iso
 sha256sum -c aetheros-*.iso.sha256
 ```
 

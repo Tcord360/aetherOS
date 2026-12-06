@@ -70,7 +70,7 @@ jobs:
           cd out
           iso=$(ls -1 *.iso | head -n1)
           split -b 1900M -d -a 2 "$iso" "$iso.part"
-          sha256sum "$iso".part* > "$iso.parts.sha256"
+          sha256sum "$iso".part[0-9][0-9] > "$iso.parts.sha256"
           echo "iso=$iso" >>"$GITHUB_OUTPUT"
           echo "tag=iso-$(date -u +%Y.%m.%d)-run${GITHUB_RUN_NUMBER}" >>"$GITHUB_OUTPUT"
           ls -la
@@ -88,14 +88,14 @@ jobs:
           **Download all \`.part\` files**, then join and check them:
 
           \`\`\`bash
-          cat ${ISO}.part* > ${ISO}
+          cat ${ISO}.part[0-9][0-9] > ${ISO}
           sha256sum -c ${ISO}.sha256
           \`\`\`
 
           Write it to a USB stick or boot it in a VM — see docs/TESTING.md.
           EOF
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "AetherOS ${TAG#iso-}" \
-            --notes-file notes.md "$ISO".part* "$ISO.sha256" "$ISO.parts.sha256"
+            --notes-file notes.md "$ISO".part[0-9][0-9] "$ISO.sha256" "$ISO.parts.sha256"
 
       - name: Show disk usage on failure
         if: failure()
