@@ -44,7 +44,7 @@ if [[ $built_for == "$kwin_now" && ${1:-} != --force ]]; then
     exit 0
 fi
 
-missing=$(pacman -T base-devel cmake extra-cmake-modules qt6-tools git || true)
+missing=$(pacman -T base-devel cmake extra-cmake-modules qt6-tools vulkan-headers wayland-protocols git || true)
 [[ -z $missing ]] || { echo "missing build dependencies: $missing"; exit 1; }
 
 ver=$(pacman -Q aether-glass | awk '{print $2}')
