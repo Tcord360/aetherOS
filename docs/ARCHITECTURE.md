@@ -69,7 +69,7 @@ flowchart TB
 | Window manager | KWin 6.8 | Wayland only. X11 apps run through XWayland. |
 | Window controls | Breeze decoration with buttons on the left (`ButtonsOnLeft=XIA`) | macOS-style close, minimise and maximise placement. |
 | Top bar | Kickoff · Global Menu · spacer · System Tray · Clock | Defined in the look-and-feel package's `org.kde.plasma.desktop-layout.js`. |
-| Dock | Plasma panel, `lengthMode=fit`, `floating`, `hiding=dodgewindows`, icons-only task manager, Trash | No third-party dock: Latte Dock is unmaintained. |
+| Dock | **AetherOS Dock** (`org.aetheros.dock`) in a floating, fit-to-content panel that dodges windows | Pinned + running apps, spring magnification, built-in Trash (§3.7). Latte Dock is unmaintained. |
 | Fonts | Inter (UI), JetBrains Mono (fixed) | |
 | Animations | AetherSpring (open/close), Magic Lamp (minimise), Sliding Popups | See §3.6. |
 
@@ -194,6 +194,56 @@ them by default. `tests/verify-guest.sh` measures `kwin_wayland` idle CPU.
   macOS doesn't wobble.
 - **Roadmap:** a C++ AetherSpring that integrates `x'' = −k(x−1) − c·x'` per frame inside
   `prePaintWindow`, so that interrupting an animation keeps its velocity.
+
+### 3.7 The magnifying dock
+
+`org.aetheros.dock` is a QML plasmoid built on KDE's own `TaskManager.TasksModel`. It shares the
+data model of Plasma's task manager:
+- Launchers turn into their running window in place.
+- Windows are grouped by application. Clicking a group cycles through its windows, starting with
+  the most recently used.
+- Window rectangles are published to KWin, so Magic Lamp minimises into the right icon.
+
+- **Magnification** (`contents/ui/magnify.js`, unit-tested in `tests/test_dock_magnify.js`):
+  - Each icon's target scale is `1 + (zoom − 1)·exp(−d²/2σ²)`, where `d` is its distance from the
+    pointer in icon widths, measured on the *resting* layout so targets can't feed back into
+    themselves.
+  - The row is laid out so that the point under the pointer stays under the pointer.
+  - The ends of the dock are continuous, with no jumps.
+- **Physics:** each icon's scale is driven by Qt Quick's `SpringAnimation` (stiffness 4.5,
+  damping 0.38). That's a real damped spring: changing direction mid-motion keeps velocity.
+  Starting apps bounce.
+- **Why icons zoom inside the plate:** a Plasma panel can't draw outside its own window. Hiding
+  the panel background so icons can overflow would also switch off KWin's blur for the panel, and
+  with it the Liquid Glass. So the dock plate is a little taller than the resting icons, and icons
+  grow upward into that headroom.
+- **No resize while hovering:** the applet reserves the extra width the row can grow by at full
+  magnification (the integral of the falloff), so the panel never resizes during hover.
+- **Settings:** right-click → *Dock Settings…*, or the setup wizard:
+  - magnification on/off and amount
+  - trash
+  - bounce
+  - click-to-minimise
+  - (in the wizard) dock size and auto-hide
+
+### 3.8 First-login setup (*AetherOS Setup*)
+
+`aether-setup` is a PySide6 + QML app, styled by Plasma's own Qt Quick style. It starts once per
+user via `/etc/xdg/autostart`, and can be reopened from the menu.
+
+| Step | What it does |
+|---|---|
+| Welcome | Short introduction |
+| Appearance | `plasma-apply-colorscheme BreezeLight/BreezeDark`, `--accent-color` |
+| Liquid Glass | Automatic / Always full / Light / Off → `aether-glass-tuner --set …` |
+| Dock | Interactive preview that uses the dock's own `magnify.js` and spring. Changes are applied live through `org.kde.PlasmaShell.evaluateScript` (debounced) |
+| Apps | Optional pre-setup: `aether-open-exe --prepare` (Wine prefix), the polkit Waydroid helper (`init`), a Flathub user remote |
+| All set | Tips, Discover |
+
+On the live ISO the wizard shows only **Try AetherOS / Install AetherOS**.
+
+`tests/test_setup.py` loads the real QML headless in dry-run mode, walks every page, and checks
+the exact commands each choice would run.
 
 ---
 

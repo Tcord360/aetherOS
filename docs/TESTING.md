@@ -30,6 +30,11 @@ To run the fixture tests, put real files in `~/aether-fixtures/`:
 
 ## 1. Build
 
+**On GitHub (no local setup):** push to `main`, or run **Actions → Build ISO → Run workflow**. The
+ISO appears under Releases, split into parts below 2 GiB, after about 60–90 minutes.
+
+**Locally:**
+
 ```bash
 ./container-build.sh                 # → out/aetheros-YYYY.MM.DD-x86_64.iso + .sha256
 ENABLE_DARLING=1 ./container-build.sh   # optional components; see build.conf
