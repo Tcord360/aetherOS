@@ -205,6 +205,11 @@ build_iso() {
     export SOURCE_DATE_EPOCH
     mkdir -p "$OUT"
     rm -rf "$WORK/iso"
+    # size report: largest packages (compressed size ≈ what they add to the squashfs)
+    { mkdir -p "$WORK/szdb" && pacman --config "$ISO_CONF" --dbpath "$WORK/szdb" -Sy >/dev/null &&
+      grep -hv '^\s*#' "$WORK/profile/packages.x86_64" | grep -v '^\s*$' |
+      xargs pacman --config "$ISO_CONF" --dbpath "$WORK/szdb" -Sp --print-format '%s %n' 2>/dev/null |
+      sort -rn | head -40 | awk '{printf "  %7.1f MiB  %s\n", $1/1048576, $2}'; } || true
     mkarchiso -v -r -w "$WORK/iso" -o "$OUT" "$WORK/profile"
     local iso
     iso=$(find "$OUT" -maxdepth 1 -name "$ISO_NAME-*.iso" -newer "$WORK/profile/profiledef.sh" | sort | tail -n1)

@@ -13,7 +13,7 @@ set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
 case ${1:-} in
     windows) pkgs=(wine wine-mono wine-gecko winetricks umu-launcher) ;;
-    nvidia) pkgs=(nvidia-open-dkms nvidia-utils nvidia-settings linux-zen-headers) ;;
+    nvidia) pkgs=(nvidia-open-dkms nvidia-utils nvidia-settings linux-zen-headers linux-firmware-nvidia) ;;
     glass-dev) pkgs=(base-devel cmake extra-cmake-modules qt6-tools vulkan-headers wayland-protocols git) ;;
     cjk-fonts) pkgs=(noto-fonts-cjk) ;;
     *) echo "usage: aether-addon-root windows|nvidia|glass-dev|cjk-fonts" >&2; exit 2 ;;
