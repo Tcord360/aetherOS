@@ -49,7 +49,8 @@ kwin_v=$(pacman -Q kwin 2>/dev/null | awk '{print $2}')
 case $tier in
     liquid) [[ $glass == true ]] && P "tier liquid with Glass loaded" || F "tier liquid but Glass not loaded" ;;
     frost) [[ $glass == true ]] && P "tier frost (expected in VMs / on battery)" || W "frost requested but Glass not loaded (fallback blur=$blur)" ;;
-    tint) [[ $glass != true && $blur != true ]] && W "tier tint: no blur (expected with llvmpipe / safe graphics)" || F "tint tier but a blur effect is still loaded" ;;
+    lite) [[ $blur == true ]] && P "tier lite: stock blur (expected with llvmpipe / VM without 3D)" || F "tier lite but KWin blur not loaded" ;;
+    tint) [[ $glass != true && $blur != true ]] && W "tier tint: no blur (expected only with safe graphics / no OpenGL)" || F "tint tier but a blur effect is still loaded" ;;
     *) F "aether-glass-tuner has not run (systemctl --user status aether-glass-tuner)" ;;
 esac
 [[ $spring == true ]] && P "AetherSpring open/close animation loaded" || W "AetherSpring not loaded (tint tier or user changed animations)"

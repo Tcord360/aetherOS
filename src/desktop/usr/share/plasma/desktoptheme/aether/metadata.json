@@ -1,0 +1,15 @@
+{
+  "KPlugin": {
+    "Id": "aether",
+    "Name": "AetherOS",
+    "Description": "Breeze with rounded glass panels (everything except the panel falls back to Breeze)",
+    "License": "GPL-2.0-or-later",
+    "Version": "1.0",
+    "Authors": [
+      {
+        "Name": "AetherOS"
+      }
+    ]
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

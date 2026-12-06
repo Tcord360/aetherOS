@@ -11,6 +11,7 @@
 #   frost   wallpaper-sampled glass (FakeBlur: blurred once, cached) + light
 #           refraction + rim; no per-frame backdrop copies.
 #                                 → on battery, power-saver profile, VM 3D (virgl/SVGA/VBox)
+#   lite    llvmpipe/VM without 3D: KWin's stock blur, no refraction or rim.
 #   tint    no blur at all; panels switch to opaque so text stays readable.
 #                                 → software rendering (llvmpipe/QPainter), safe graphics
 #                                   boot, or battery < 15 %
@@ -51,7 +52,7 @@ wait_for_kwin() {
 }
 
 # ------------------------------------------------------------- detection ---
-gpu_class() { # → hw | vm3d | software
+gpu_class() { # → hw | vm3d | llvmpipe (OpenGL on the CPU) | software (no OpenGL)
     local si driver renderer
     si=$(kwin /KWin org.kde.KWin.supportInformation)
     [[ -r /run/aether/session.env ]] && grep -q '^AETHER_SAFE_GRAPHICS=1' /run/aether/session.env && { echo software; return; }
@@ -62,7 +63,7 @@ gpu_class() { # → hw | vm3d | software
     driver=$(sed -n 's/^Driver: //p' <<<"$si")
     renderer=$(sed -n 's/^OpenGL renderer string: //p' <<<"$si")
     case "$driver|$renderer" in
-        *LLVMpipe* | *llvmpipe* | *softpipe* | *"Software rasterizer"* | *SwiftShader*) echo software ;;
+        *LLVMpipe* | *llvmpipe* | *softpipe* | *"Software rasterizer"* | *SwiftShader*) echo llvmpipe ;;
         Virgl* | VMware* | VirtualBox* | *virgl* | *SVGA3D*) echo vm3d ;;
         *)
             if grep -q '^Virtual Machine: *yes' <<<"$si"; then echo vm3d; else echo hw; fi ;;
@@ -86,8 +87,12 @@ decide() { # sets globals TIER and REASON (no subshell, so REASON survives)
     gpu=$(gpu_class)
     read -r src pct prof < <(power_state)
     REASON="gpu=$gpu power=$src/$pct% profile=$prof pinned=${pinned:-auto}"
-    if [[ $gpu == software ]]; then TIER=tint; return; fi   # even a pinned tier can't make llvmpipe fast
-    case ${pinned:-auto} in liquid | frost | tint) TIER=$pinned; return ;; esac
+    if [[ $gpu == software ]]; then TIER=tint; return; fi   # QPainter / safe graphics: no blur possible
+    [[ ${pinned:-auto} == tint ]] && { TIER=tint; return; }
+    # CPU-rendered OpenGL (VMs without 3D): KWin's stock blur on the few panel pixels is cheap
+    # enough, but refraction/rim shaders are not — so even a pinned liquid/frost becomes lite.
+    if [[ $gpu == llvmpipe ]]; then TIER=lite; return; fi
+    case ${pinned:-auto} in liquid | frost) TIER=$pinned; return ;; esac
     if [[ $src == battery ]] && ((pct < 15)); then TIER=tint; return; fi
     if [[ $prof == power-saver || $src == battery || $gpu == vm3d ]]; then TIER=frost; return; fi
     TIER=liquid
@@ -117,12 +122,14 @@ preset() {
             kset "$GROUP" RimSpecularScale 8
             kset "$GROUP" RimWidth 16 ;;
         frost)
-            kset "$GROUP" FakeBlur true
-            kset "$GROUP" FakeBlurImageSourceDesktopWallpaper true
-            kset "$GROUP" BlurStrength 6
+            # Real backdrop blur (windows behind the dock blur too) — a wallpaper-only
+            # FakeBlur looked like "no blur" over plain wallpapers. Cheaper than liquid:
+            # one fewer Kawase pass and a thin bevel; KWin only re-blurs damaged regions.
+            kset "$GROUP" FakeBlur false
+            kset "$GROUP" BlurStrength 5
             kset "$GROUP" Saturation 1.15
-            kset "$GROUP" RefractionStrength 5
-            kset "$GROUP" RefractionEdgeSize 2.0
+            kset "$GROUP" RefractionStrength 3
+            kset "$GROUP" RefractionEdgeSize 1.4
             kset "$GROUP" RefractionRGBFringing 0
             kset "$GROUP" RimSpecular true
             kset "$GROUP" RimSpecularScale 6
@@ -162,6 +169,17 @@ apply() {
                     "Liquid Glass paused" "The glass plugin doesn't match this KWin version yet; using standard blur until it is rebuilt (sudo aether-glass-rebuild)."
             fi
             kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor "$([[ $tier == liquid ]] && echo 1 || echo 0.8)"
+            panels_opacity translucent ;;
+        lite)
+            # Stock KWin blur (follows the panel's rounded SVG mask), no refraction/rim shaders.
+            kset Plugins "${GLASS}Enabled" false
+            kset Plugins blurEnabled true
+            kset Effect-blur BlurStrength 5
+            kset Effect-blur NoiseStrength 1
+            fx unloadEffect "$GLASS" >/dev/null
+            fx loadEffect blur >/dev/null
+            fx reconfigureEffect blur >/dev/null
+            kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor 0.6
             panels_opacity translucent ;;
         tint)
             kset Plugins "${GLASS}Enabled" false

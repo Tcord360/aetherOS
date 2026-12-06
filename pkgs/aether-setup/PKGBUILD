@@ -17,6 +17,7 @@ package() {
   install -Dm644 "$s/dock/org.aetheros.dock/contents/ui/magnify.js" \
     "$pkgdir/usr/lib/aether/dock/org.aetheros.dock/contents/ui/magnify.js"
   install -Dm644 "$s/calamares/branding/aetheros/logo.svg" "$pkgdir/usr/share/aether/logo.svg"
+  install -Dm644 "$s/calamares/branding/aetheros/logo.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/aetheros-setup.svg"
   install -Dm644 "$s/setup/desktop/aether-setup.desktop" "$pkgdir/usr/share/applications/aether-setup.desktop"
   install -Dm644 "$s/setup/desktop/aether-setup-autostart.desktop" "$pkgdir/etc/xdg/autostart/aether-setup.desktop"
 }

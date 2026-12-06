@@ -7,7 +7,7 @@
 # Graphics: VMSVGA + 3D acceleration → Mesa "svga" driver → KWin reports
 # "VMware (SVGA3D)" → glass tier "frost". KWIN_FORCE_SW_CURSOR=1 is set
 # automatically by aether-gfx-detect for VirtualBox (cursor-plane quirks).
-# Turn 3D off (--accelerate-3d off) to test the llvmpipe → "tint" fallback.
+# Turn 3D off (--accelerate-3d off) to test the llvmpipe → "lite" fallback.
 set -euo pipefail
 iso=${1:?usage: vbox-create.sh ISO [name]}
 name=${2:-AetherOS}

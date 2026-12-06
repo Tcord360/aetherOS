@@ -8,7 +8,7 @@
 #
 #   --preset uefi-virgl   (default) UEFI + virtio-gpu with VirGL 3D  → KWin "Virgl" → glass tier "frost"
 #   --preset uefi-venus   UEFI + virtio-gpu Venus (Vulkan) + VirGL; needs QEMU ≥ 9.2 and host virglrenderer with venus
-#   --preset uefi-sw      UEFI + virtio-vga without 3D               → llvmpipe → tier "tint" (fallback test)
+#   --preset uefi-sw      UEFI + virtio-vga without 3D               → llvmpipe → tier "lite" (stock blur fallback)
 #   --preset bios         legacy BIOS (SeaBIOS) + VirGL             → tests the syslinux boot path
 #   --disk FILE           attach/create a qcow2 install target (64G sparse) as NVMe
 #   --boot-disk           boot the installed disk instead of the ISO

@@ -13,3 +13,7 @@ fixed=JetBrains Mono,10,-1,5,50,0,0,0,0,0
 
 [WM]
 activeFont=Inter,10,-1,5,63,0,0,0,0,0
+
+[Icons]
+# colourful, consistent app icons for the dock (Breeze's are monochrome-ish)
+Theme=Papirus

@@ -5,10 +5,10 @@ widgetStyle=Breeze
 ColorScheme=BreezeLight
 
 [kdeglobals][Icons]
-Theme=breeze
+Theme=Papirus
 
 [plasmarc][Theme]
-name=default
+name=aether
 
 [kcminputrc][Mouse]
 cursorTheme=breeze_cursors
